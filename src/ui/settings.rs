@@ -543,6 +543,21 @@ fn advanced(app: &mut App, ui: &mut egui::Ui) {
             app.demo();
         }
     });
+    if app.updates.managed() {
+        ui.add_space(8.0);
+        ui::group(ui, Text::Updates.get(), |ui| {
+            if ui
+                .add_enabled(
+                    !app.updates.busy(),
+                    egui::Button::new(Text::CheckUpdate.get()),
+                )
+                .clicked()
+            {
+                app.check_updates();
+            }
+            app.updates.controls(ui);
+        });
+    }
     ui.add_space(8.0);
     ui::group(ui, Text::About.get(), |ui| {
         ui::muted(
@@ -559,18 +574,6 @@ fn advanced(app: &mut App, ui: &mut egui::Ui) {
             format!("{} {}", Text::SecondaryUse.get(), Text::Protocols.get()),
         );
         ui::muted(ui, Text::Schedule.get());
-        if app.updates.managed() {
-            if ui
-                .add_enabled(
-                    !app.updates.busy(),
-                    egui::Button::new(Text::CheckUpdate.get()),
-                )
-                .clicked()
-            {
-                app.check_updates();
-            }
-            app.updates.controls(ui);
-        }
         ui::muted(
             ui,
             format!(
