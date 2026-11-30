@@ -14,7 +14,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | accesskit_windows | 0.29.2 | MIT OR Apache-2.0 |
 | accesskit_winit | 0.29.2 | Apache-2.0 |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
-| ahash | 0.8.12 | MIT OR Apache-2.0 |
+| ahash | 0.8.15 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
 | alsa | 0.9.1 | Apache-2.0/MIT |
 | alsa-sys | 0.3.1 | MIT |
@@ -24,7 +24,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
 | arboard | 3.7.0 | MIT OR Apache-2.0 |
 | arrayref | 0.3.9 | BSD-2-Clause |
-| arrayvec | 0.7.8 | MIT OR Apache-2.0 |
+| arrayvec | 0.7.9 | MIT OR Apache-2.0 |
 | as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
 | ashpd | 0.11.1 | MIT |
 | async-broadcast | 0.7.2 | MIT OR Apache-2.0 |
@@ -61,12 +61,12 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
 | byteorder | 1.5.0 | Unlicense OR MIT |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT |
-| bytes | 1.12.1 | MIT |
+| bytes | 1.12.2 | MIT |
 | calloop | 0.13.0 | MIT |
 | calloop | 0.14.5 | MIT |
 | calloop-wayland-source | 0.3.0 | MIT |
 | calloop-wayland-source | 0.4.1 | MIT |
-| cc | 1.11.2 | MIT OR Apache-2.0 |
+| cc | 1.12.0 | MIT OR Apache-2.0 |
 | cesu8 | 1.1.0 | Apache-2.0/MIT |
 | cexpr | 0.6.0 | Apache-2.0/MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
@@ -90,7 +90,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | cpal | 0.15.3 | Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
-| crc32fast | 1.5.5 | MIT OR Apache-2.0 |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
 | crunchy | 0.2.4 | MIT |
@@ -138,14 +138,14 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fax | 0.2.7 | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
-| find-msvc-tools | 0.1.15 | MIT OR Apache-2.0 |
+| find-msvc-tools | 0.1.16 | MIT OR Apache-2.0 |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | float-cmp | 0.9.0 | MIT |
 | foldhash | 0.1.5 | Zlib |
 | foreign-types | 0.5.0 | MIT/Apache-2.0 |
 | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 |
-| form_urlencoded | 1.2.2 | MIT OR Apache-2.0 |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | fs2 | 0.4.3 | MIT/Apache-2.0 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 |
@@ -169,7 +169,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | glutin_wgl_sys | 0.6.1 | Apache-2.0 |
 | half | 2.7.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.15.5 | MIT OR Apache-2.0 |
-| hashbrown | 0.17.1 | MIT OR Apache-2.0 |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | hound | 3.5.1 | Apache-2.0 |
@@ -178,7 +178,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | http-body-util | 0.1.5 | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
-| hyper | 1.12.0 | MIT |
+| hyper | 1.13.0 | MIT |
 | hyper-rustls | 0.27.10 | Apache-2.0 OR ISC OR MIT |
 | hyper-util | 0.1.21 | MIT |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 |
@@ -195,7 +195,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | image | 0.25.10 | MIT OR Apache-2.0 |
 | imagesize | 0.13.0 | MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
-| ipnet | 2.12.2 | MIT OR Apache-2.0 |
+| ipnet | 2.12.3 | MIT OR Apache-2.0 |
 | itertools | 0.13.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | jni | 0.21.1 | MIT/Apache-2.0 |
@@ -217,7 +217,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
-| litrs | 1.0.1 | MIT OR Apache-2.0 |
+| litrs | 1.1.0 | MIT OR Apache-2.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib |
@@ -294,9 +294,9 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pico-args | 0.5.0 | MIT |
-| pin-project | 1.1.13 | Apache-2.0 OR MIT |
-| pin-project-internal | 1.1.13 | Apache-2.0 OR MIT |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT |
+| pin-project | 1.2.0 | Apache-2.0 OR MIT |
+| pin-project-internal | 1.2.0 | Apache-2.0 OR MIT |
+| pin-project-lite | 0.2.18 | Apache-2.0 OR MIT |
 | piper | 0.2.5 | MIT OR Apache-2.0 |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | plain | 0.2.3 | MIT/Apache-2.0 |
@@ -324,7 +324,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | rand_chacha | 0.9.0 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | rand_core | 0.9.5 | MIT OR Apache-2.0 |
-| rand_pcg | 0.10.2 | MIT OR Apache-2.0 |
+| rand_pcg | 0.10.3 | MIT OR Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | redox_syscall | 0.4.1 | MIT |
 | redox_syscall | 0.5.18 | MIT |
@@ -366,7 +366,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | sha1 | 0.10.7 | MIT OR Apache-2.0 |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 |
 | sharded-slab | 0.1.7 | MIT |
 | shlex | 1.3.0 | MIT OR Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
@@ -378,7 +378,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |
-| smallvec | 1.16.5 | MIT OR Apache-2.0 |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 |
 | smappservice-rs | 0.1.3 | MIT |
 | smithay-client-toolkit | 0.19.2 | MIT |
 | smithay-client-toolkit | 0.20.0 | MIT |
@@ -413,10 +413,10 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | tokio | 1.54.1 | MIT |
 | tokio-macros | 2.7.2 | MIT |
 | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 |
-| toml | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_edit | 0.25.19+spec-1.1.0 | MIT OR Apache-2.0 |
-| toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_edit | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | tower | 0.5.3 | MIT |
 | tower-http | 0.6.11 | MIT |
@@ -437,7 +437,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | untrusted | 0.9.0 | ISC |
 | ureq | 3.5.2 | MIT OR Apache-2.0 |
 | ureq-proto | 0.7.1 | MIT OR Apache-2.0 |
-| url | 2.5.8 | MIT OR Apache-2.0 |
+| url | 2.5.9 | MIT OR Apache-2.0 |
 | urlencoding | 2.1.3 | MIT |
 | usvg | 0.45.1 | Apache-2.0 OR MIT |
 | utf8-zero | 0.8.1 | MIT OR Apache-2.0 |
@@ -448,7 +448,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | version_check | 0.9.5 | MIT/Apache-2.0 |
 | wait-timeout | 0.2.1 | MIT/Apache-2.0 |
 | waitpid-any | 0.3.1 | MIT OR Apache-2.0 |
-| walkdir | 2.5.0 | Unlicense/MIT |
+| walkdir | 2.5.1 | Unlicense/MIT |
 | want | 0.3.2 | MIT |
 | wasi | 0.11.1+wasi-snapshot-preview1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | wasip2 | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
@@ -470,7 +470,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | wayland-sys | 0.31.11 | MIT |
 | web-sys | 0.3.107 | MIT OR Apache-2.0 |
 | web-time | 1.1.0 | MIT OR Apache-2.0 |
-| webbrowser | 1.2.7 | MIT OR Apache-2.0 |
+| webbrowser | 1.2.8 | MIT OR Apache-2.0 |
 | webpki-roots | 1.0.12 | CDLA-Permissive-2.0 |
 | weezl | 0.1.12 | MIT OR Apache-2.0 |
 | winapi | 0.3.9 | MIT/Apache-2.0 |
@@ -490,6 +490,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
 | windows-link | 0.1.3 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
 | windows-numerics | 0.2.0 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
@@ -499,6 +500,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
 | windows-strings | 0.4.2 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
+| windows-sys | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.45.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.52.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.59.0 | MIT OR Apache-2.0 |
@@ -550,29 +552,29 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | yoke | 0.8.4 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
 | zbus | 5.19.0 | MIT |
-| zbus | 6.3.0 | MIT |
+| zbus | 6.6.0 | MIT |
 | zbus-lockstep | 0.5.2 | MIT |
 | zbus-lockstep-macros | 0.5.2 | MIT |
 | zbus_macros | 5.19.0 | MIT |
-| zbus_macros | 6.5.0 | MIT |
+| zbus_macros | 6.6.0 | MIT |
 | zbus_names | 4.3.5 | MIT |
-| zbus_utils | 6.1.0 | MIT |
+| zbus_utils | 6.2.0 | MIT |
 | zbus_xml | 5.2.1 | MIT |
-| zcheapstr | 1.2.0 | MIT |
-| zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT |
-| zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zcheapstr | 1.4.0 | MIT |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
 | zerofrom | 0.1.8 | Unicode-3.0 |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |
-| zeroize | 1.9.1 | Apache-2.0 OR MIT |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT |
 | zerotrie | 0.2.5 | Unicode-3.0 |
 | zerovec | 0.11.9 | Unicode-3.0 |
 | zerovec-derive | 0.11.7 | Unicode-3.0 |
 | zip | 8.6.0 | MIT |
-| zlib-rs | 0.6.8 | Zlib |
+| zlib-rs | 0.6.9 | Zlib |
 | zmij | 1.0.23 | MIT |
 | zopfli | 0.8.4 | Apache-2.0 |
 | zruntime | 0.2.4 | MIT |
-| zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib |
+| zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib |
 | zvariant | 5.15.1 | MIT |
 | zvariant_derive | 5.15.1 | MIT |
