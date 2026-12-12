@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Claxon de camion",
   "ToneUhOh": "Vai",
-  "BsiTone": "Problemă temporară a senzorului"
+  "BsiTone": "Problemă temporară a senzorului",
+  "Statistics": "Statistici",
+  "Today": "Astăzi",
+  "Custom": "Personalizat",
+  "Within": "În interval",
+  "Mean": "Medie",
+  "Variation": "Variabilitate",
+  "Coverage": "Acoperire",
+  "Previous": "Perioada anterioară",
+  "Night": "Noapte",
+  "Profile": "Profil zilnic mediu",
+  "Calendar": "Calendar",
+  "Export": "Exportă",
+  "Saved": "Export salvat",
+  "StatsMethod": "Intervalele de până la 7 min 30 s se atribuie primei măsurători. Media și CV folosesc doar valori numerice."
 }

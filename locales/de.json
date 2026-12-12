@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Lkw-Hupe",
   "ToneUhOh": "Oh oh",
-  "BsiTone": "Vorübergehendes Sensorproblem"
+  "BsiTone": "Vorübergehendes Sensorproblem",
+  "Statistics": "Statistik",
+  "Today": "Heute",
+  "Custom": "Benutzerdefiniert",
+  "Within": "Im Zielbereich",
+  "Mean": "Mittelwert",
+  "Variation": "Variabilität",
+  "Coverage": "Abdeckung",
+  "Previous": "Vorheriger Zeitraum",
+  "Night": "Nacht",
+  "Profile": "Mittleres Tagesprofil",
+  "Calendar": "Kalender",
+  "Export": "Exportieren",
+  "Saved": "Export gespeichert",
+  "StatsMethod": "Intervalle bis 7 min 30 s zählen zum ersten Messwert. Mittelwert und CV basieren nur auf numerischen Werten."
 }

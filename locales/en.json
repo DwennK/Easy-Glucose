@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Truck siren",
   "ToneUhOh": "Uh-oh",
-  "BsiTone": "Brief sensor issue"
+  "BsiTone": "Brief sensor issue",
+  "Statistics": "Statistics",
+  "Today": "Today",
+  "Custom": "Custom",
+  "Within": "In range",
+  "Mean": "Average",
+  "Variation": "Variability",
+  "Coverage": "Coverage",
+  "Previous": "Previous period",
+  "Night": "Night",
+  "Profile": "Average daily profile",
+  "Calendar": "Calendar",
+  "Export": "Export",
+  "Saved": "Export saved",
+  "StatsMethod": "Time between readings up to 7 min 30 s, attributed to the first reading. Mean and CV use numeric readings only."
 }

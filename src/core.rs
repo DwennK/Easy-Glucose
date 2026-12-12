@@ -259,6 +259,28 @@ pub fn recent_delta(history: &[Reading]) -> Option<(f64, i64)> {
     ))
 }
 
+/// Keep the dashboard's original last 24 hours, with distinct synthetic days
+/// behind it so comparison and coverage can be explored without an account.
+pub(crate) fn demo_history(now: DateTime<Utc>) -> Vec<Reading> {
+    let latest = demo_readings(now);
+    let mut history = Vec::with_capacity(30 * latest.len());
+    for day in (1..30).rev() {
+        for (i, sample) in latest.iter().enumerate() {
+            if day % 8 == 3 && (96..132).contains(&i) {
+                continue;
+            }
+            let mut r = sample.clone();
+            r.measured_at -= chrono::Duration::days(day);
+            let shift =
+                23.0 * (day as f64 * 2.4).sin() + 26.0 * (i as f64 / 27.0 + day as f64).cos();
+            r.mgdl = (f64::from(sample.mgdl) + shift).round().max(45.0) as u16;
+            history.push(r);
+        }
+    }
+    history.extend(latest);
+    history
+}
+
 pub fn demo_readings(now: DateTime<Utc>) -> Vec<Reading> {
     let end = now.timestamp() / 300 * 300;
     (0..288)

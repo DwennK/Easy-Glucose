@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Sygnał ciężarówki",
   "ToneUhOh": "Ojej",
-  "BsiTone": "Chwilowy problem z sensorem"
+  "BsiTone": "Chwilowy problem z sensorem",
+  "Statistics": "Statystyki",
+  "Today": "Dzisiaj",
+  "Custom": "Własny",
+  "Within": "W zakresie",
+  "Mean": "Średnia",
+  "Variation": "Zmienność",
+  "Coverage": "Pokrycie",
+  "Previous": "Poprzedni okres",
+  "Night": "Noc",
+  "Profile": "Średni profil dobowy",
+  "Calendar": "Kalendarz",
+  "Export": "Eksportuj",
+  "Saved": "Zapisano eksport",
+  "StatsMethod": "Odstępy do 7 min 30 s przypisano pierwszemu pomiarowi. Średnia i CV tylko dla wartości liczbowych."
 }

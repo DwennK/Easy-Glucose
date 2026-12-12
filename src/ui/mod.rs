@@ -4,6 +4,7 @@ pub mod clock;
 pub mod dashboard;
 pub mod popover;
 pub mod settings;
+pub(crate) mod statistics;
 pub mod theme;
 pub mod widget;
 use eframe::egui::{self, RichText};

@@ -53,6 +53,17 @@ On Windows, turn on **Show glucose above the clock** in Display settings or the 
 
 Right-click the macOS menu bar item or open the Windows system tray menu to access the main window, settings, and floating widget, or to quit the app.
 
+## Statistics and exports
+
+Open **Statistics** in the dashboard toolbar. Select Today, 7, 14 or 30 calendar days including today, or choose two dates within the last 30 days. The current day ends at the time of the report. Previous period shifts both boundaries back by the selected number of calendar days, preserving the local cut-off time. Night covers 00:00–06:00 local time. Each hourly point is the average for that hour across the selected days. Hover for details. Darker calendar cells indicate more observed time in range. Gray cells and dashes mean unavailable data.
+
+Statistics use the active source’s local history. Check **Settings → Advanced** for the retention period (7 days by default, up to 30). Longer periods can contain gaps, especially for the previous period. Increasing retention cannot recover deleted readings. Demo mode includes 30 simulated days.
+
+- The range includes both chart guides. Between consecutive samples at most 7 min 30 s apart, elapsed time is assigned to the first reading and clipped to the selected window. Longer gaps and time beyond the last reading are excluded. Sparse streams can therefore have readings but zero covered time.
+- Low, in-range and high percentages divide by the covered time. Coverage divides that time by the entire elapsed window, including gaps and missing days. Check coverage before comparing periods. This is a local estimate, not the sensor’s reported uptime.
+- Mean and coefficient of variation (100 × population standard deviation / mean) use numeric readings, one vote each. CV needs at least two readings. Sensor limits count toward time only if they establish a definite zone.
+- **Export → PDF** saves the summary, comparison, nightly and hourly statistics and daily table. **CSV** includes summary rows, selected readings, offsets and clipped intervals. A carry_in row records an interval crossing the start without disclosing the earlier value. Raw measurements and guides use mg/dL, means use the selected unit, and durations use seconds. Times are start-inclusive and end-exclusive. Both files contain health information and are saved locally without encryption.
+
 ## Connect a data source
 
 | Source | What you need |

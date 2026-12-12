@@ -1,0 +1,185 @@
+mod pdf;
+use crate::{
+    core::{Limit, Reading, Unit},
+    i18n::{Text, decimal},
+    statistics::{Report, Summary},
+};
+use chrono::Local;
+use std::{fmt::Write as _, io::Write as _};
+
+pub fn percent(v: Option<f64>) -> String {
+    v.map_or_else(|| "—".into(), |x| decimal(format!("{x:.1} %")))
+}
+pub fn glucose(v: Option<f64>, unit: Unit) -> String {
+    v.map_or_else(|| "—".into(), |x| unit.format(x))
+}
+pub fn duration(ms: i64) -> String {
+    let minutes = (ms + 30000) / 60000;
+    format!(
+        "{} {} {:02} {}",
+        minutes / 60,
+        Text::Hour.get(),
+        minutes % 60,
+        Text::Minute.get()
+    )
+}
+
+pub fn save(r: &Report, readings: &[Reading], unit: Unit, demo: bool, ext: &str) -> Option<Text> {
+    let date = r.windows[0]
+        .start
+        .with_timezone(&Local)
+        .format("%Y-%m-%d")
+        .to_string();
+    let suffix = ext.to_ascii_lowercase();
+    let path = rfd::FileDialog::new()
+        .add_filter(ext, &[&suffix])
+        .set_file_name(format!("Easy-Glucose-{date}.{suffix}"))
+        .save_file()?;
+    let data = if ext == "PDF" {
+        pdf::render(r, unit, demo)
+    } else {
+        csv(r, readings, unit, demo).into_bytes()
+    };
+    let write = || -> std::io::Result<()> {
+        let mut file =
+            tempfile::NamedTempFile::new_in(path.parent().unwrap_or(std::path::Path::new(".")))?;
+        file.write_all(&data)?;
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        Ok(())
+    };
+    Some(if write().is_ok() {
+        Text::Saved
+    } else {
+        Text::WriteError
+    })
+}
+
+// Stable, locale-independent columns. Never include credentials, names or URLs.
+fn csv(r: &Report, readings: &[Reading], unit: Unit, demo: bool) -> String {
+    let mut out = String::from(
+        "type,local_start_or_label,local_end,demo,unit,low_mgdl,high_mgdl,count,mean,cv_pct,low_seconds,in_range_seconds,high_seconds,coverage_pct,elapsed_seconds,reading_mgdl,limit,covered_from,covered_until,zone\r\n",
+    );
+    let meta = format!("{demo},{},{},{}", unit.label(), r.low, r.high);
+    let mut row = |kind: &str, start: String, end: String, s: &Summary| {
+        let num = |n: Option<f64>| n.map(|v| format!("{v:.4}")).unwrap_or_default();
+        let sec = |ms: i64| ms as f64 / 1000.;
+        let _ = writeln!(
+            out,
+            "{kind},{start},{end},{meta},{},{},{},{},{},{},{},{},,,,,\r",
+            s.count,
+            num(s.mean().map(|m| unit.convert(m))),
+            num(s.cv()),
+            sec(s.zones[0]),
+            sec(s.zones[1]),
+            sec(s.zones[2]),
+            num(s.coverage()),
+            sec(s.elapsed)
+        );
+    };
+    for (kind, w, s) in [
+        ("selected", r.windows[0], &r.current),
+        ("previous", r.windows[1], &r.previous),
+        ("night_00_06", r.windows[0], &r.night),
+    ] {
+        row(
+            kind,
+            w.start.with_timezone(&Local).to_rfc3339(),
+            w.end.with_timezone(&Local).to_rfc3339(),
+            s,
+        );
+    }
+    for (date, s) in &r.days {
+        row("day", date.to_string(), String::new(), s);
+    }
+    for (h, s) in r.hours.iter().enumerate() {
+        row("hour", format!("{h:02}:00"), String::new(), s);
+    }
+    let w = r.windows[0];
+    for (j, reading) in readings.iter().enumerate() {
+        if reading.measured_at >= w.end {
+            break;
+        }
+        let interval = r.interval(readings, j, w);
+        let (kind, time, value, limit) = if reading.measured_at < w.start {
+            if interval.is_none() {
+                continue;
+            }
+            ("carry_in", String::new(), String::new(), "")
+        } else {
+            let (value, limit) = match reading.limit {
+                Some(Limit::Below(n)) => (n, "below"),
+                Some(Limit::Above(n)) => (n, "above"),
+                None => (reading.mgdl, ""),
+            };
+            (
+                "reading",
+                reading.measured_at.with_timezone(&Local).to_rfc3339(),
+                value.to_string(),
+                limit,
+            )
+        };
+        let observed = interval.map_or_else(
+            || ",,".into(),
+            |(from, to, zone)| {
+                format!(
+                    "{},{},{}",
+                    from.with_timezone(&Local).to_rfc3339(),
+                    to.with_timezone(&Local).to_rfc3339(),
+                    ["low", "in_range", "high"][zone]
+                )
+            },
+        );
+        let _ = writeln!(
+            out,
+            "{kind},{time},,{meta},,,,,,,,,{value},{limit},{observed}\r"
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{core::demo_history, statistics::Window};
+    use chrono::{Duration, TimeZone};
+    #[test]
+    fn machine_readable_rows_and_unicode_pdf() {
+        let now = Local.with_ymd_and_hms(2026, 12, 12, 16, 30, 0).unwrap();
+        let day = now.date_naive();
+        let readings = demo_history(now.to_utc());
+        let w = Window::dates(day - Duration::days(29), day, now);
+        let r = Report::new(&readings, w, 100, 125);
+        let data = csv(&r, &readings, Unit::Mmol, true);
+        assert!(data.lines().all(|row| row.split(',').count() == 20));
+        let raw = data.lines().filter(|row| row.starts_with("reading,"));
+        assert_eq!(raw.clone().count(), r.current.count);
+        assert!(raw.clone().all(|row| row.contains(",true,mmol/L,100,125,")));
+        assert_eq!(
+            data.lines().filter(|row| row.starts_with("day,")).count(),
+            30
+        );
+        let mut totals = [0; 3];
+        for row in data.lines().skip(1) {
+            let fields: Vec<_> = row.split(',').collect();
+            if fields[19].is_empty() {
+                continue;
+            }
+            let parse = |i: usize| chrono::DateTime::parse_from_rfc3339(fields[i]).unwrap();
+            let start = parse(17);
+            let end = parse(18);
+            assert!(start >= w[0].start && end <= w[0].end);
+            let zone = match fields[19] {
+                "low" => 0,
+                "in_range" => 1,
+                "high" => 2,
+                _ => panic!(),
+            };
+            totals[zone] += (end - start).num_milliseconds();
+        }
+        assert_eq!(totals, r.current.zones);
+        let bytes = pdf::render(&r, Unit::Mmol, true);
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert!(bytes.windows(10).any(|x| x == b"/ToUnicode"));
+    }
+}

@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Kamyon kornası",
   "ToneUhOh": "Eyvah",
-  "BsiTone": "Geçici sensör sorunu"
+  "BsiTone": "Geçici sensör sorunu",
+  "Statistics": "İstatistikler",
+  "Today": "Bugün",
+  "Custom": "Özel",
+  "Within": "Hedef aralıkta",
+  "Mean": "Ortalama",
+  "Variation": "Değişkenlik",
+  "Coverage": "Kapsama",
+  "Previous": "Önceki dönem",
+  "Night": "Gece",
+  "Profile": "Ortalama günlük profil",
+  "Calendar": "Takvim",
+  "Export": "Dışa aktar",
+  "Saved": "Dışa aktarma kaydedildi",
+  "StatsMethod": "En fazla 7 dk 30 sn olan aralıklar ilk ölçüme atanır. Ortalama ve CV yalnızca sayısal değerleri kullanır."
 }

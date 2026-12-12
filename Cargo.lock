@@ -1112,12 +1112,14 @@ dependencies = [
  "eframe",
  "egui_extras",
  "egui_plot",
+ "epaint_default_fonts",
  "fs2",
  "hound",
  "keyring",
  "notify-rust",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "pdf-writer",
  "raw-window-handle",
  "reqwest",
  "rfd",
@@ -1133,6 +1135,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+ "ttf-parser",
  "velopack",
  "windows-sys 0.61.2",
  "winresource",
@@ -3043,6 +3046,18 @@ dependencies = [
  "redox_syscall 0.5.18",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "pdf-writer"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92a79477295a713c2ed425aa82a8b5d20cec3fdee203706cbe6f3854880c1c81"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
 ]
 
 [[package]]

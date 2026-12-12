@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Kuorma-auton torvi",
   "ToneUhOh": "Voi ei",
-  "BsiTone": "Tilapäinen anturiongelma"
+  "BsiTone": "Tilapäinen anturiongelma",
+  "Statistics": "Tilastot",
+  "Today": "Tänään",
+  "Custom": "Mukautettu",
+  "Within": "Tavoitealueella",
+  "Mean": "Keskiarvo",
+  "Variation": "Vaihtelu",
+  "Coverage": "Kattavuus",
+  "Previous": "Edellinen jakso",
+  "Night": "Yö",
+  "Profile": "Keskimääräinen päiväprofiili",
+  "Calendar": "Kalenteri",
+  "Export": "Vie",
+  "Saved": "Vienti tallennettu",
+  "StatsMethod": "Enintään 7 min 30 s välit lasketaan ensimmäiselle mittaukselle. Keskiarvo ja CV vain numeroarvoista."
 }

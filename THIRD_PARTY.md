@@ -292,6 +292,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | parking | 2.2.1 | Apache-2.0 OR MIT |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
+| pdf-writer | 0.14.0 | MIT OR Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | pico-args | 0.5.0 | MIT |
 | pin-project | 1.2.0 | Apache-2.0 OR MIT |

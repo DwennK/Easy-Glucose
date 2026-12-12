@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Lastebilhorn",
   "ToneUhOh": "Å nei",
-  "BsiTone": "Midlertidig sensorproblem"
+  "BsiTone": "Midlertidig sensorproblem",
+  "Statistics": "Statistikk",
+  "Today": "I dag",
+  "Custom": "Egendefinert",
+  "Within": "I målområdet",
+  "Mean": "Gjennomsnitt",
+  "Variation": "Variabilitet",
+  "Coverage": "Dekning",
+  "Previous": "Forrige periode",
+  "Night": "Natt",
+  "Profile": "Gjennomsnittlig døgnprofil",
+  "Calendar": "Kalender",
+  "Export": "Eksporter",
+  "Saved": "Eksport lagret",
+  "StatsMethod": "Intervaller på opptil 7 min 30 s tilordnes første måling. Gjennomsnitt og CV bruker kun tallverdier."
 }

@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Sirene de camião",
   "ToneUhOh": "Oh oh",
-  "BsiTone": "Problema temporário do sensor"
+  "BsiTone": "Problema temporário do sensor",
+  "Statistics": "Estatísticas",
+  "Today": "Hoje",
+  "Custom": "Personalizado",
+  "Within": "No intervalo",
+  "Mean": "Média",
+  "Variation": "Variabilidade",
+  "Coverage": "Cobertura",
+  "Previous": "Período anterior",
+  "Night": "Noite",
+  "Profile": "Perfil diário médio",
+  "Calendar": "Calendário",
+  "Export": "Exportar",
+  "Saved": "Exportação guardada",
+  "StatsMethod": "Intervalos até 7 min 30 s atribuídos à primeira leitura. Média e CV apenas com valores numéricos."
 }

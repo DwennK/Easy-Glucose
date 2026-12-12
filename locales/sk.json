@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Klaksón nákladného auta",
   "ToneUhOh": "Ejha",
-  "BsiTone": "Dočasný problém so senzorom"
+  "BsiTone": "Dočasný problém so senzorom",
+  "Statistics": "Štatistika",
+  "Today": "Dnes",
+  "Custom": "Vlastné",
+  "Within": "V rozsahu",
+  "Mean": "Priemer",
+  "Variation": "Variabilita",
+  "Coverage": "Pokrytie",
+  "Previous": "Predchádzajúce obdobie",
+  "Night": "Noc",
+  "Profile": "Priemerný denný profil",
+  "Calendar": "Kalendár",
+  "Export": "Exportovať",
+  "Saved": "Export uložený",
+  "StatsMethod": "Intervaly do 7 min 30 s sú priradené prvému meraniu. Priemer a CV len z číselných hodnôt."
 }

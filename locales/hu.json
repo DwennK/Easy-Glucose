@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Teherautókürt",
   "ToneUhOh": "Ajaj",
-  "BsiTone": "Átmeneti szenzorhiba"
+  "BsiTone": "Átmeneti szenzorhiba",
+  "Statistics": "Statisztika",
+  "Today": "Ma",
+  "Custom": "Egyéni",
+  "Within": "Céltartományban",
+  "Mean": "Átlag",
+  "Variation": "Ingadozás",
+  "Coverage": "Lefedettség",
+  "Previous": "Előző időszak",
+  "Night": "Éjszaka",
+  "Profile": "Átlagos napi profil",
+  "Calendar": "Naptár",
+  "Export": "Exportálás",
+  "Saved": "Exportálás mentve",
+  "StatsMethod": "Legfeljebb 7 perc 30 mp az első méréshez rendelve. Az átlag és a CV csak számértékeken alapul."
 }

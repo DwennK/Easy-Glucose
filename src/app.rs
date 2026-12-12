@@ -13,6 +13,7 @@ use zeroize::Zeroize;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page {
     Dashboard,
+    Statistics,
     Settings,
     Onboarding,
 }
@@ -24,6 +25,7 @@ pub struct App {
     pub page: Page,
     pub account_open: bool,
     pub settings_tab: usize,
+    pub(crate) statistics: ui::statistics::View,
     pub(crate) alert_kind: crate::alerts::Kind,
     pub(crate) data_dir: std::path::PathBuf,
     active_alerts: Option<(u64, Vec<crate::alerts::Kind>)>,
@@ -104,6 +106,7 @@ impl App {
             page,
             account_open: false,
             settings_tab: 0,
+            statistics: Default::default(),
             alert_kind: crate::alerts::Kind::UrgentLow,
             data_dir,
             active_alerts: None,
@@ -314,6 +317,7 @@ impl App {
                         self.page = Page::Dashboard;
                         self.mark_config();
                     }
+                    self.statistics.invalidate();
                     self.snapshot = s;
                 }
                 _ => {}
@@ -391,10 +395,10 @@ impl App {
                         return;
                     }
                     let on_dashboard = self.page == Page::Dashboard;
-                    let title = if on_dashboard {
-                        Text::Dashboard
-                    } else {
-                        Text::Settings
+                    let title = match self.page {
+                        Page::Dashboard => Text::Dashboard,
+                        Page::Statistics => Text::Statistics,
+                        _ => Text::Settings,
                     };
                     ui.label(RichText::new(title.get()).strong().size(16.0));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -411,12 +415,25 @@ impl App {
                                 Text::Dashboard,
                             )
                         };
-                        let button =
-                            egui::Button::image_and_text(ui::tool_icon(ui, icon), label.get());
+                        let button = if on_dashboard && ui.available_width() < 370.0 {
+                            egui::Button::image(ui::tool_icon(ui, icon))
+                        } else {
+                            egui::Button::image_and_text(ui::tool_icon(ui, icon), label.get())
+                        };
                         if ui::tool_button(ui, button, label.get(), true).clicked() {
                             self.page = target;
                         }
                         if on_dashboard {
+                            if ui::tool_button(
+                                ui,
+                                egui::Button::new(Text::Statistics.get()),
+                                Text::Statistics.get(),
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.page = Page::Statistics;
+                            }
                             ui.separator();
                             ui::dashboard::toolbar(self, ui);
                         }
@@ -459,7 +476,10 @@ impl eframe::App for App {
             self.config.widget_open = !self.config.widget_open;
             self.mark_config();
         }
-        if self.page == Page::Settings && !self.account_open && ui::escape_outside_popup(ctx) {
+        if matches!(self.page, Page::Settings | Page::Statistics)
+            && !self.account_open
+            && ui::escape_outside_popup(ctx)
+        {
             self.page = Page::Dashboard;
         }
         if self.first_frame {
@@ -551,6 +571,7 @@ impl eframe::App for App {
                     .id_salt((
                         match self.page {
                             Page::Dashboard => "dashboard",
+                            Page::Statistics => "statistics",
                             Page::Settings => "settings",
                             Page::Onboarding => "onboarding",
                         },
@@ -563,12 +584,13 @@ impl eframe::App for App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let width = match self.page {
-                            Page::Dashboard => 860.0,
+                            Page::Dashboard | Page::Statistics => 860.0,
                             Page::Settings => 700.0,
                             Page::Onboarding => 560.0,
                         };
                         ui::centered_column(ui, width, |ui| match self.page {
                             Page::Dashboard => ui::dashboard::show(self, ui),
+                            Page::Statistics => ui::statistics::show(self, ui),
                             Page::Settings => ui::settings::show(self, ui),
                             Page::Onboarding => ui::settings::onboarding(self, ui),
                         });

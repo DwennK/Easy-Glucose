@@ -1,6 +1,6 @@
 use crate::i18n::Text;
 use crate::{
-    core::{Reading, demo_readings, merge_readings},
+    core::{Reading, demo_history, merge_readings},
     sources::{Client, Credentials, Error, Patient, Provider},
     storage::{self, Config, Store},
 };
@@ -376,7 +376,7 @@ async fn run(
                     generation: g,
                     provider,
                     state: State::Simulation,
-                    readings: demo_readings(Utc::now()),
+                    readings: demo_history(Utc::now()),
                     ..Snapshot::default()
                 };
                 due = Instant::now() + Duration::from_secs(300);
@@ -511,7 +511,7 @@ async fn run(
             }
             Command::Refresh => {
                 if demo {
-                    snapshot.readings = demo_readings(Utc::now());
+                    snapshot.readings = demo_history(Utc::now());
                     snapshot.state = State::Simulation;
                     due = Instant::now() + Duration::from_secs(300);
                     emit(&events, &ctx, Event::Data(snapshot.clone()));
@@ -1110,7 +1110,7 @@ mod tests {
         let vault = LockedVault::default();
         vault.save(&credentials).unwrap();
         store
-            .save_source_cache(&credentials, &demo_readings(Utc::now()))
+            .save_source_cache(&credentials, &crate::core::demo_readings(Utc::now()))
             .unwrap();
         let start = || {
             Service::start_with_credentials(
@@ -1260,7 +1260,7 @@ mod tests {
         let store = Store {
             directory: dir.path().into(),
         };
-        let readings = demo_readings(Utc::now());
+        let readings = crate::core::demo_readings(Utc::now());
         store.save_source_cache(&saved, &readings).unwrap();
         let vault = MemoryVault::default();
         vault.save(&saved).unwrap();

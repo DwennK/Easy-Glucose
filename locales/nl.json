@@ -240,5 +240,19 @@
   "ToneTacataca": "Tacataca",
   "ToneTruckSiren": "Vrachtwagenhoorn",
   "ToneUhOh": "O jee",
-  "BsiTone": "Tijdelijk sensorprobleem"
+  "BsiTone": "Tijdelijk sensorprobleem",
+  "Statistics": "Statistieken",
+  "Today": "Vandaag",
+  "Custom": "Aangepast",
+  "Within": "Binnen bereik",
+  "Mean": "Gemiddelde",
+  "Variation": "Variabiliteit",
+  "Coverage": "Dekking",
+  "Previous": "Vorige periode",
+  "Night": "Nacht",
+  "Profile": "Gemiddeld dagprofiel",
+  "Calendar": "Kalender",
+  "Export": "Exporteren",
+  "Saved": "Export opgeslagen",
+  "StatsMethod": "Intervallen tot 7 min 30 s tellen mee voor de eerste meting. Gemiddelde en CV alleen op basis van getallen."
 }
