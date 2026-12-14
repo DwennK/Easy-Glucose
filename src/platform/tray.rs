@@ -1,7 +1,6 @@
 use crate::{i18n::Text, storage::Config};
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
-#[cfg(windows)]
 use tray_icon::menu::CheckMenuItem;
 use tray_icon::{
     TrayIcon, TrayIconBuilder,
@@ -12,6 +11,7 @@ use tray_icon::{
 pub enum Action {
     Dashboard,
     Widget,
+    Passthrough,
     #[cfg(windows)]
     ClockWidget,
     Settings,
@@ -21,6 +21,7 @@ pub enum Action {
 }
 pub struct Tray {
     icon: TrayIcon,
+    passthrough: CheckMenuItem,
     items: [MenuItem; 3],
     #[cfg(not(windows))]
     widget_item: MenuItem,
@@ -32,22 +33,29 @@ pub struct Tray {
     last_title: String,
 }
 impl Tray {
-    pub fn new(ctx: egui::Context, _config: &Config) -> Result<Self, String> {
+    pub fn new(ctx: egui::Context, config: &Config) -> Result<Self, String> {
         let menu = Menu::new();
         let dashboard = MenuItem::new(Text::OpenApp.get(), true, None);
         let settings = MenuItem::new(Text::Settings.get(), true, None);
         #[cfg(not(windows))]
         let widget = MenuItem::new(Text::ToggleWidget.get(), true, None);
         #[cfg(windows)]
-        let widget = CheckMenuItem::new(Text::ToggleWidget.get(), true, _config.widget_open, None);
+        let widget = CheckMenuItem::new(Text::ToggleWidget.get(), true, config.widget_open, None);
         #[cfg(windows)]
         let clock_item =
-            CheckMenuItem::new(Text::ClockWidget.get(), true, _config.clock_widget, None);
+            CheckMenuItem::new(Text::ClockWidget.get(), true, config.clock_widget, None);
+        let passthrough = CheckMenuItem::new(
+            Text::ClickThrough.get(),
+            true,
+            config.widget.passthrough,
+            None,
+        );
         let quit = MenuItem::new(Text::Quit.get(), true, None);
         menu.append_items(&[
             &dashboard,
             &settings,
             &widget,
+            &passthrough,
             #[cfg(windows)]
             &clock_item,
             &PredefinedMenuItem::separator(),
@@ -91,6 +99,7 @@ impl Tray {
         }
         let sid = settings.id().clone();
         let did = dashboard.id().clone();
+        let pid = passthrough.id().clone();
         let wid = widget.id().clone();
         #[cfg(windows)]
         let cid = clock_item.id().clone();
@@ -108,6 +117,8 @@ impl Tray {
                 Some(Action::Settings)
             } else if event.id == wid {
                 Some(Action::Widget)
+            } else if event.id == pid {
+                Some(Action::Passthrough)
             } else if event.id == qid {
                 Some(Action::Quit)
             } else {
@@ -122,6 +133,7 @@ impl Tray {
             icon,
             items: [dashboard, settings, quit],
             widget_item: widget,
+            passthrough,
             #[cfg(windows)]
             clock_item,
             events: rx,
@@ -171,8 +183,11 @@ impl Tray {
         }
         Some(position)
     }
-    #[cfg(windows)]
     pub fn sync_widget_checks(&self, config: &Config) {
+        if self.passthrough.is_checked() != config.widget.passthrough {
+            self.passthrough.set_checked(config.widget.passthrough);
+        }
+        #[cfg(windows)]
         for (item, checked) in [
             (&self.widget_item, config.widget_open),
             (&self.clock_item, config.clock_widget),
@@ -183,6 +198,7 @@ impl Tray {
         }
     }
     pub fn localize(&self) {
+        self.passthrough.set_text(Text::ClickThrough.get());
         self.widget_item.set_text(Text::ToggleWidget.get());
         #[cfg(windows)]
         self.clock_item.set_text(Text::ClockWidget.get());

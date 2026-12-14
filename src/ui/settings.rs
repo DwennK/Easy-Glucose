@@ -362,6 +362,30 @@ fn display(app: &mut App, ui: &mut egui::Ui) {
                 "",
             );
         }
+        let c = &mut app.config;
+        if let Some(desktop) = crate::platform::widget::desktop()
+            && desktop.screens.len() > 1
+        {
+            row_separator(ui);
+            row(ui, Text::Screen.get(), |ui| {
+                let current = ui::widget::layout::selected(c, &desktop);
+                egui::ComboBox::from_id_salt("widget_screen")
+                    .selected_text(&current.name)
+                    .show_ui(ui, |ui| {
+                        for (i, screen) in desktop.screens.iter().enumerate() {
+                            if ui
+                                .selectable_label(
+                                    current.id == screen.id,
+                                    format!("{} · {}", i + 1, screen.name),
+                                )
+                                .clicked()
+                            {
+                                ui::widget::layout::select(c, screen);
+                            }
+                        }
+                    });
+            });
+        }
         row_separator(ui);
         row(ui, Text::Size.get(), |ui| {
             let sizes = [
@@ -369,23 +393,78 @@ fn display(app: &mut App, ui: &mut egui::Ui) {
                 WidgetSize::Normal,
                 WidgetSize::Extended,
             ];
+            let previous = c.widget_size;
             ui::segments(
                 ui,
-                &mut app.config.widget_size,
+                &mut c.widget_size,
                 SegmentStyle::Control,
                 &sizes.map(|size| (size, Segment::Window(size))),
             );
+            if previous != c.widget_size
+                && let Some(desktop) = crate::platform::widget::desktop()
+            {
+                let screen = ui::widget::layout::selected(c, &desktop);
+                if let Some(saved) = c.widget.placements.get_mut(&screen.id) {
+                    saved.size = c.widget_size;
+                }
+            }
         });
         row_separator(ui);
-        ui::switch(ui, &mut app.config.always_on_top, Text::OnTop.get(), "");
-        if app.config.widget_open {
+        ui::switch(ui, &mut c.widget.minimal, Text::Minimal.get(), "");
+        row_separator(ui);
+        row(ui, Text::BackgroundOpacity.get(), |ui| {
+            ui.visuals_mut().widgets.inactive.bg_fill = theme::palette(ui.ctx()).line;
+            ui.spacing_mut().slider_width = 140.;
+            ui.add(
+                egui::Slider::new(&mut c.widget.opacity, 0..=100)
+                    .trailing_fill(true)
+                    .handle_shape(egui::style::HandleShape::Circle)
+                    .suffix(" %"),
+            );
+        });
+        row_separator(ui);
+        if ui::switch(ui, &mut c.widget.blur, Text::Blur.get(), "").changed()
+            && c.widget.blur
+            && c.widget.opacity == 100
+        {
+            c.widget.opacity = 55;
+        }
+        for (field, label) in [
+            (&mut c.widget.hover, Text::ExpandHover),
+            (&mut c.widget.passthrough, Text::ClickThrough),
+            (&mut c.widget.snap, Text::SnapEdges),
+            (&mut c.always_on_top, Text::OnTop),
+        ] {
+            row_separator(ui);
+            ui::switch(ui, field, label.get(), "");
+        }
+        if c.widget_open {
             row_separator(ui);
             if ui.button(Text::ResetWidget.get()).clicked() {
-                app.config.widget_position = Some([80.0, 80.0]);
                 app.reset_widget = true;
             }
         }
     });
+    if !app.config.widget.minimal {
+        ui.add_space(6.);
+        ui::group(ui, Text::WidgetFields.get(), |ui| {
+            let f = &mut app.config.widget.fields;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(16., 8.);
+                for (field, label) in [
+                    (&mut f.header, Text::WidgetHeader),
+                    (&mut f.trend, Text::TrendArrow),
+                    (&mut f.unit, Text::Units),
+                    (&mut f.time, Text::ReadingTime),
+                    (&mut f.age, Text::ReadingAge),
+                    (&mut f.delta, Text::WidgetDelta),
+                    (&mut f.graph, Text::WidgetChart),
+                ] {
+                    ui.checkbox(field, label.get());
+                }
+            });
+        });
+    }
 }
 
 pub fn account_dialog(app: &mut App, ctx: &egui::Context) {

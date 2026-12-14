@@ -43,6 +43,69 @@ impl WidgetSize {
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Placement {
+    /// Offset in logical points from the display work area, independent of desktop origin.
+    pub offset: [f32; 2],
+    pub size: WidgetSize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetFields {
+    pub header: bool,
+    pub trend: bool,
+    pub unit: bool,
+    pub age: bool,
+    pub time: bool,
+    pub delta: bool,
+    pub graph: bool,
+}
+
+impl Default for WidgetFields {
+    fn default() -> Self {
+        Self {
+            header: true,
+            trend: true,
+            unit: true,
+            age: true,
+            time: true,
+            delta: true,
+            graph: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetOptions {
+    pub minimal: bool,
+    pub opacity: u8,
+    pub blur: bool,
+    pub passthrough: bool,
+    pub hover: bool,
+    pub snap: bool,
+    pub fields: WidgetFields,
+    pub display: String,
+    pub placements: std::collections::BTreeMap<String, Placement>,
+}
+
+impl Default for WidgetOptions {
+    fn default() -> Self {
+        Self {
+            minimal: false,
+            opacity: 100,
+            blur: false,
+            passthrough: false,
+            hover: false,
+            snap: true,
+            fields: WidgetFields::default(),
+            display: String::new(),
+            placements: Default::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub alerts: Box<crate::alerts::Settings>,
@@ -51,6 +114,7 @@ pub struct Config {
     pub unit: Unit,
     pub region: Region,
     pub provider: Provider,
+    pub widget: Box<WidgetOptions>,
     pub widget_size: WidgetSize,
     pub widget_position: Option<[f32; 2]>,
     pub widget_open: bool,
@@ -77,6 +141,7 @@ impl Default for Config {
             unit: Unit::Mmol,
             region: Region::International,
             provider: Provider::Dexcom,
+            widget: Box::default(),
             widget_size: WidgetSize::Normal,
             widget_position: None,
             widget_open: false,
@@ -101,6 +166,10 @@ impl Config {
 
     pub fn normalize(&mut self) {
         self.alerts.normalize();
+        self.widget.opacity = self.widget.opacity.min(100);
+        self.widget
+            .placements
+            .retain(|_, p| p.offset.iter().all(|v| v.is_finite() && v.abs() < 50000.0));
         self.history_days = self.history_days.clamp(1, 30);
         self.low = self.low.clamp(40, 200);
         self.high = self.high.clamp(self.low + 1, 400);

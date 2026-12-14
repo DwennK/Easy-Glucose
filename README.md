@@ -43,7 +43,7 @@ In **Settings → Alerts**, enable the events you want on this computer and choo
 | macOS menu bar preview | Floating widget |
 | --- | --- |
 | <img src="docs/images/menu-preview.png" width="420" alt="Compact glucose preview with two action buttons and a close button in the upper right"> | <img src="docs/images/widget.png" width="320" alt="Floating widget showing the glucose value, trend, reading time, and chart"> |
-| Click the glucose value to open the chart. The two buttons next to the close button open the dashboard and settings. Press Esc or click outside the preview to close it. | Drag the widget by its header. It remembers its position. Choose from three sizes and turn on **Always on top** to keep your reading visible over other windows. |
+| Click the glucose value to open the chart. The two buttons next to the close button open the dashboard and settings. Press Esc or click outside the preview to close it. | Drag the widget by its reading or toolbar. Choose from three sizes and turn on **Always on top** to keep your reading visible over other windows. |
 
 Choose **3, 6, 12, or 24 hours** in any chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and yellow dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
 
@@ -52,6 +52,16 @@ The dashboard shows the latest value and trend arrow on the left. On the right, 
 On Windows, turn on **Show glucose above the clock** in Display settings or the system tray menu. The translucent widget shows the latest reading, its age, and the change since the previous reading when available. Drag the reading to move it anywhere on the primary screen, including over the taskbar. The app remembers its position. Click the reading to open the graph.
 
 Right-click the macOS menu bar item or open the Windows system tray menu to access the main window, settings, and floating widget, or to quit the app.
+
+## Customize your floating widget
+
+Open **Settings → Display**. Existing installations keep the full widget. The Windows clock overlay has separate controls.
+
+- **Minimal mode** shows just the value and trend arrow. Demo and stale readings remain labeled. A stale reading hides the trend arrow and change.
+- **Background opacity** adjusts the surface without fading the text. Set it to 0% and turn off blur for a completely clear background. Enabling blur on an opaque background starts at 55%. Native blur depends on macOS or Windows 11 backdrop support and system transparency settings. Without it the background keeps its selected opacity.
+- **Expand on hover** temporarily reveals the full chart and details. Moving away restores your layout. In full mode, choose the toolbar, trend, unit, measurement time, age, change and chart under **Widget contents**.
+- **Click through widget** sends clicks to the window underneath. To move the widget again, turn it off in Display settings or right-click the menu bar or system tray icon and uncheck it.
+- Drag near a work area edge to snap into place. With multiple displays, choose a display to restore its saved size and position, or drag to a new location. A missing display temporarily falls back to the primary one.
 
 ## Statistics and exports
 

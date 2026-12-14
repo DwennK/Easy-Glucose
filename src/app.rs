@@ -47,7 +47,7 @@ pub struct App {
     quit: bool,
     hidden: bool,
     first_frame: bool,
-    widget_was_open: bool,
+    pub(crate) widget: ui::widget::Widget,
     #[cfg(windows)]
     pub(crate) clock_monitor: Option<crate::platform::clock::ClockMonitor>,
     #[cfg(windows)]
@@ -128,7 +128,7 @@ impl App {
             quit: false,
             hidden: false,
             first_frame: true,
-            widget_was_open: false,
+            widget: Default::default(),
             #[cfg(windows)]
             clock_monitor: None,
             #[cfg(windows)]
@@ -349,6 +349,10 @@ impl App {
                 #[cfg(windows)]
                 Action::ClockWidget => {
                     self.config.clock_widget = !self.config.clock_widget;
+                    self.mark_config();
+                }
+                Action::Passthrough => {
+                    self.config.widget.passthrough = !self.config.widget.passthrough;
                     self.mark_config();
                 }
                 Action::Widget => {
@@ -597,39 +601,7 @@ impl eframe::App for App {
                     });
             });
         ui::settings::account_dialog(self, ctx);
-        if self.config.widget_open {
-            let id = egui::ViewportId::from_hash_of("glucose_widget");
-            let mut builder = egui::ViewportBuilder::default()
-                .with_movable_by_background(true)
-                .with_resizable(false)
-                .with_inner_size(self.config.widget_size.dimensions())
-                .with_always_on_top();
-            if !self.config.always_on_top {
-                builder = builder.with_window_level(egui::WindowLevel::Normal);
-            }
-            // Restore once per opening. Feeding live coordinates back into the builder
-            // can issue new native move commands while the user is dragging.
-            if !self.widget_was_open
-                && let Some(pos) = self.config.widget_position
-            {
-                builder = builder.with_position(pos);
-            }
-            if self.reset_widget {
-                ctx.send_viewport_cmd_to(
-                    id,
-                    egui::ViewportCommand::OuterPosition(egui::pos2(80.0, 80.0)),
-                );
-                self.reset_widget = false;
-            }
-            ui::show_floating_window(
-                ctx,
-                id,
-                format!("Easy Glucose · {}", Text::Widget.get()),
-                builder,
-                |ctx| ui::widget::show(self, ctx),
-            );
-        }
-        self.widget_was_open = self.config.widget_open;
+        ui::widget::window(self, ctx);
         #[cfg(windows)]
         {
             if self.config.clock_widget {
@@ -663,7 +635,6 @@ impl eframe::App for App {
             );
         }
         if let Some(tray) = &mut self.tray {
-            #[cfg(windows)]
             tray.sync_widget_checks(&self.config);
             let title = self
                 .snapshot

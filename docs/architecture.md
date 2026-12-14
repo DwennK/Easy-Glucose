@@ -39,7 +39,7 @@ La pile retenue est eframe/egui 0.33.3 + egui_plot 0.34.1, compatible avec Rust 
 
 ## Interface et limites choisies
 
-Fenêtre principale native redimensionnable (minimum 900 × 660), widget sans décoration en trois tailles, placement mémorisé et bouton de recentrage. Fond opaque volontaire pour la lisibilité : aucune option de transparence inactive. Menus du tray natifs pour la compatibilité et l’accessibilité. Le nombre est affiché comme titre sur macOS ; Windows utilise une icône et une infobulle plutôt qu’un nombre illisible dans 16 pixels.
+Fenêtre principale native redimensionnable (minimum 900 × 660), widget sans décoration en trois tailles, placement mémorisé et bouton de recentrage. La mini-fenêtre utilise un fond à opacité réglable, avec flou facultatif via AppKit ou DWM. Sa position est enregistrée en points relatifs à la zone utile de chaque écran. L’agrandissement au survol est temporaire. Si les clics traversent la fenêtre, la position du pointeur est vérifiée toutes les 150 ms lorsque le survol est activé. Menus du tray natifs pour la compatibilité et l’accessibilité. Le nombre est affiché comme titre sur macOS ; Windows utilise une icône et une infobulle plutôt qu’un nombre illisible dans 16 pixels.
 
 Pas d’alarme médicale. L’application n’est pas un dispositif médical et ne doit pas guider un traitement. Les alarmes et applications officielles du capteur restent indispensables.
 

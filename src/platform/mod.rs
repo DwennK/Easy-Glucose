@@ -22,31 +22,41 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-pub fn enable_window_alpha(title: &str) {
+pub(super) fn own_window(title: &str) -> Option<windows_sys::Win32::Foundation::HWND> {
     use std::ptr::null_mut;
-    use windows_sys::Win32::{
-        Graphics::{
-            Dwm::*,
-            Gdi::{CreateRectRgn, DeleteObject},
-        },
-        UI::WindowsAndMessaging::{FindWindowExW, GetPropW, GetWindowThreadProcessId, SetPropW},
-    };
-    // glutin can clear the transparency flag on WGL windows even with an RGBA
-    // pixel format. Enable composition once per native window, including reopens.
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
     let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     unsafe {
         let mut hwnd = null_mut();
         loop {
             hwnd = FindWindowExW(null_mut(), hwnd, std::ptr::null(), title.as_ptr());
             if hwnd.is_null() {
-                return;
+                return None;
             }
             let mut pid = 0;
             GetWindowThreadProcessId(hwnd, &mut pid);
             if pid == std::process::id() {
-                break;
+                return Some(hwnd);
             }
         }
+    }
+}
+
+#[cfg(windows)]
+pub fn enable_window_alpha(title: &str) {
+    use windows_sys::Win32::{
+        Graphics::{
+            Dwm::*,
+            Gdi::{CreateRectRgn, DeleteObject},
+        },
+        UI::WindowsAndMessaging::{GetPropW, SetPropW},
+    };
+    // glutin can clear the transparency flag on WGL windows even with an RGBA
+    // pixel format. Enable composition once per native window, including reopens.
+    let Some(hwnd) = own_window(title) else {
+        return;
+    };
+    unsafe {
         let property = windows_sys::core::w!("EasyGlucose.Composited");
         if !GetPropW(hwnd, property).is_null() {
             return;
@@ -67,3 +77,5 @@ pub fn enable_window_alpha(title: &str) {
         DeleteObject(region);
     }
 }
+
+pub(crate) mod widget;
