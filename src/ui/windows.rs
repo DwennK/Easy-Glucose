@@ -163,6 +163,21 @@ impl Spec {
         }
     }
 }
+#[cfg(any(windows, test))]
+fn with_dashboard_window<M, W>(
+    model: &RefCell<M>,
+    slot: impl Fn(&mut M) -> &mut Option<W>,
+    update: impl FnOnce(&mut W),
+) {
+    // ShowWindow can synchronously re-enter Root::render. End the model
+    // borrow in a separate statement before calling into Windows.
+    let window = slot(&mut model.borrow_mut()).take();
+    if let Some(mut window) = window {
+        update(&mut window);
+        *slot(&mut model.borrow_mut()) = Some(window);
+    }
+}
+
 fn root(model: Shared, surface: Surface, w: &mut Window, cx: &mut gpui::App) -> Entity<Root> {
     w.set_window_title(surface.title());
     #[cfg(windows)]
@@ -362,9 +377,13 @@ pub fn run(
                             }
                             if hide != hidden || focus {
                                 #[cfg(windows)]
-                                if let Some(main) = &mut model.borrow_mut().root_window {
-                                    main.set_hidden(hide);
-                                }
+                                with_dashboard_window(
+                                    &model,
+                                    |m| &mut m.root_window,
+                                    |main| {
+                                        main.set_hidden(hide);
+                                    },
+                                );
                                 #[cfg(target_os = "macos")]
                                 native::show_main(surface.title(), !hide);
                                 hidden = hide;
@@ -481,6 +500,34 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dashboard_visibility_allows_synchronous_render() {
+        #[derive(Default)]
+        struct State {
+            root_window: Option<bool>,
+            renders: usize,
+        }
+        let model = Rc::new(RefCell::new(State {
+            root_window: Some(false),
+            ..State::default()
+        }));
+        for hide in [true, false] {
+            with_dashboard_window(
+                &model,
+                |m| &mut m.root_window,
+                |hidden| {
+                    assert_ne!(*hidden, hide);
+                    *hidden = hide;
+                    // Simulate Root::render during ShowWindow's WM_SHOWWINDOW callback.
+                    model.borrow_mut().renders += 1;
+                },
+            );
+            assert_eq!(model.borrow().root_window, Some(hide));
+        }
+        assert_eq!(model.borrow().renders, 2);
+    }
+
     #[test]
     fn hover_wakes_only_on_boundary_crossing() {
         let mut c = Config::default();
