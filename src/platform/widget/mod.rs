@@ -1,5 +1,5 @@
 //! Native desktop coordinates are points on macOS and physical pixels on Windows.
-use eframe::egui::{Pos2, Rect};
+use emath::{Pos2, Rect};
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]

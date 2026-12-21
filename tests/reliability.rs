@@ -117,7 +117,7 @@ fn simulation_never_replaces_or_clears_the_real_cache() {
     let service = Service::start(
         store.clone(),
         Config::default(),
-        eframe::egui::Context::default(),
+        easy_glucose::app::Wake::default(),
     )
     .expect("worker");
     service.commands.send(Command::Demo(9)).expect("demo");

@@ -1,4 +1,3 @@
-use eframe::egui;
 use sha2::{Digest, Sha256};
 use std::{mem::size_of, os::windows::ffi::OsStrExt, path::Path, ptr, time::Duration};
 use windows_sys::Win32::{
@@ -61,7 +60,7 @@ pub fn activate_existing(directory: &Path) -> bool {
 }
 
 struct Activation {
-    ctx: egui::Context,
+    ctx: crate::app::Wake,
     requested: std::cell::Cell<bool>,
 }
 
@@ -84,13 +83,13 @@ unsafe extern "system" fn on_message(
                 ShowWindowAsync(hwnd, SW_SHOW);
             }
         }
-        activation.ctx.request_repaint_of(egui::ViewportId::ROOT);
+        activation.ctx.wake();
         return 0;
     }
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
-// Immediate egui viewports depend on WM_PAINT for the main window. Keep its
+// Keep the single-instance message target and its
 // message pump running while hiding it from the compositor and task switcher.
 pub struct DashboardWindow {
     handle: raw_window_handle::Win32WindowHandle,
@@ -104,7 +103,7 @@ impl DashboardWindow {
     pub fn new(
         handle: raw_window_handle::Win32WindowHandle,
         directory: &Path,
-        ctx: egui::Context,
+        ctx: crate::app::Wake,
     ) -> std::io::Result<Self> {
         let property = activation_property(directory);
         let activation = Box::new(Activation {

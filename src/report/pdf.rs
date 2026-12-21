@@ -130,7 +130,7 @@ impl Page {
         );
     }
 
-    // Identity-H embeds the same Unicode font as egui, with selectable text.
+    // Identity-H embeds the bundled Unicode font, with selectable text.
     fn embed(&self, pdf: &mut Pdf) {
         let info = SystemInfo {
             registry: Str(b"Adobe"),

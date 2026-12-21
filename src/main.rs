@@ -1,31 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-use easy_glucose::{app::App, platform::tray::icon_rgba, storage::Store};
-use eframe::egui;
+use easy_glucose::storage::Store;
 use fs2::FileExt;
 use std::fs::OpenOptions;
 use tracing_subscriber::prelude::*;
-
-fn application_icon() -> egui::IconData {
-    // In a macOS bundle, the empty IconData tells eframe to keep the native
-    // multi-resolution ICNS. Omitting the icon selects eframe's own default.
-    #[cfg(target_os = "macos")]
-    if std::env::current_exe()
-        .ok()
-        .and_then(|exe| {
-            exe.parent()?
-                .parent()
-                .map(|p| p.join("Resources/AppIcon.icns"))
-        })
-        .is_some_and(|icon| icon.is_file())
-    {
-        return egui::IconData::default();
-    }
-    egui::IconData {
-        rgba: icon_rgba(256, false),
-        width: 256,
-        height: 256,
-    }
-}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     velopack::VelopackApp::build()
@@ -72,40 +49,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let demo = args.iter().any(|s| s == "--demo");
     let background = args.iter().any(|s| s == "--background");
     let diagnostics = args.iter().any(|s| s == "--diagnostics");
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Easy Glucose")
-            .with_active(
-                !(cfg!(windows)
-                    && config.onboarding_done
-                    && (background || config.start_minimized)),
-            )
-            // AppKit needs a transparent GL config at startup. On Windows glutin
-            // already requests an 8-bit alpha channel; the floating windows opt
-            // into DWM composition without requiring WGL overlay pixel formats.
-            .with_transparent(cfg!(target_os = "macos"))
-            .with_fullsize_content_view(cfg!(target_os = "macos"))
-            .with_titlebar_shown(!cfg!(target_os = "macos"))
-            .with_title_shown(!cfg!(target_os = "macos"))
-            .with_inner_size([600.0, 570.0])
-            .with_min_inner_size([510.0, 440.0])
-            .with_icon(application_icon()),
-        renderer: eframe::Renderer::Glow,
-        vsync: true,
-        centered: true,
-        ..Default::default()
-    };
-    eframe::run_native(
-        "Easy Glucose",
-        options,
-        Box::new(move |cc| {
-            let mut app = App::new(cc, store, config, notice, demo, background)?;
-            if diagnostics {
-                app.diagnostics_start = Some(started);
-            }
-            Ok(Box::new(app))
-        }),
-    )?;
+    easy_glucose::ui::run(
+        store,
+        config,
+        notice,
+        demo,
+        background,
+        diagnostics.then_some(started),
+    );
     drop(lock);
     Ok(())
 }

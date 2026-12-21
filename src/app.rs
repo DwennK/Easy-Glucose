@@ -4,11 +4,47 @@ use crate::{
     services::{Command, Event, Service, Snapshot, State},
     sources::{Credentials, Provider, libre, nightscout},
     storage::{Config, Store},
-    ui::{self, theme},
+    ui,
 };
-use eframe::egui::{self, RichText};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 use zeroize::Zeroize;
+
+/// Bounded notifications coalesce bursts from the sync, audio and tray threads.
+/// Event payloads remain in their original queues.
+#[derive(Clone, Default)]
+pub struct Wake {
+    sender: Option<async_channel::Sender<()>>,
+    content: Arc<AtomicBool>,
+}
+impl Wake {
+    pub fn channel() -> (Self, async_channel::Receiver<()>) {
+        let (tx, rx) = async_channel::bounded(1);
+        (
+            Self {
+                sender: Some(tx),
+                ..Default::default()
+            },
+            rx,
+        )
+    }
+    pub fn wake(&self) {
+        self.content.store(true, Ordering::Release);
+        self.layout();
+    }
+    // A layout signal must never swallow a service notification in the one-slot channel.
+    pub(crate) fn take_content(&self) -> bool {
+        self.content.swap(false, Ordering::AcqRel)
+    }
+    pub(crate) fn layout(&self) {
+        if let Some(tx) = &self.sender {
+            let _ = tx.try_send(());
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page {
@@ -19,16 +55,18 @@ pub enum Page {
 }
 pub struct App {
     pub diagnostics_start: Option<Instant>,
-    pub ctx: egui::Context,
+    pub ctx: Wake,
     pub config: Config,
     pub snapshot: Snapshot,
+    pub(crate) data_revision: u64,
     pub page: Page,
     pub account_open: bool,
+    pub(crate) languages_open: bool,
     pub settings_tab: usize,
     pub(crate) statistics: ui::statistics::View,
     pub(crate) alert_kind: crate::alerts::Kind,
     pub(crate) data_dir: std::path::PathBuf,
-    active_alerts: Option<(u64, Vec<crate::alerts::Kind>)>,
+    pub(crate) active_alerts: Option<(u64, Vec<crate::alerts::Kind>)>,
     pub username: String,
     pub password: String,
     pub source_url: String,
@@ -41,47 +79,30 @@ pub struct App {
     pub(crate) updates: crate::updates::Updates,
     service: Service,
     tray: Option<Tray>,
-    generation: u64,
+    pub(crate) generation: u64,
     dirty: Option<Instant>,
-    notice: Option<String>,
-    quit: bool,
-    hidden: bool,
-    first_frame: bool,
+    pub(crate) notice: Option<String>,
+    pub(crate) quit: bool,
+    pub(crate) hidden: bool,
+    pub(crate) focus_requested: bool,
     pub(crate) widget: ui::widget::Widget,
+    #[cfg(windows)]
+    pub(crate) clock_drag: Option<(emath::Vec2, emath::Pos2)>,
     #[cfg(windows)]
     pub(crate) clock_monitor: Option<crate::platform::clock::ClockMonitor>,
     #[cfg(windows)]
-    root_window: crate::platform::dashboard::DashboardWindow,
-    background: bool,
+    pub(crate) root_window: Option<crate::platform::dashboard::DashboardWindow>,
 }
 impl App {
     pub fn new(
-        cc: &eframe::CreationContext<'_>,
+        ctx: Wake,
         store: Store,
         config: Config,
         notice: Option<String>,
         demo: bool,
         background: bool,
     ) -> Result<Self, String> {
-        #[cfg(windows)]
-        let root_window = {
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            let RawWindowHandle::Win32(handle) =
-                cc.window_handle().map_err(|e| e.to_string())?.as_raw()
-            else {
-                return Err(Text::TrayUnavailable.english().into());
-            };
-            crate::platform::dashboard::DashboardWindow::new(
-                handle,
-                &store.directory,
-                cc.egui_ctx.clone(),
-            )
-            .map_err(|e| e.to_string())?
-        };
-        let ctx = cc.egui_ctx.clone();
         crate::i18n::activate(config.language.as_deref());
-        theme::install(&ctx);
-        theme::apply(&ctx, config.theme);
         let data_dir = store.directory.clone();
         let service = Service::start(store, config.clone(), ctx.clone())?;
         let (tray, notice) = match Tray::new(ctx.clone(), &config) {
@@ -98,6 +119,7 @@ impl App {
             diagnostics_start: None,
             ctx,
             config,
+            data_revision: 0,
             snapshot: Snapshot {
                 provider,
                 state: State::Connecting,
@@ -105,6 +127,7 @@ impl App {
             },
             page,
             account_open: false,
+            languages_open: false,
             settings_tab: 0,
             statistics: Default::default(),
             alert_kind: crate::alerts::Kind::UrgentLow,
@@ -127,14 +150,19 @@ impl App {
             notice,
             quit: false,
             hidden: false,
-            first_frame: true,
+            focus_requested: false,
             widget: Default::default(),
+            #[cfg(windows)]
+            clock_drag: None,
             #[cfg(windows)]
             clock_monitor: None,
             #[cfg(windows)]
-            root_window,
-            background,
+            root_window: None,
         };
+        app.hidden = !demo
+            && (background || app.config.start_minimized)
+            && app.tray.is_some()
+            && app.config.onboarding_done;
         if demo {
             app.demo();
         } else {
@@ -147,7 +175,7 @@ impl App {
         if let Some(tray) = &self.tray {
             tray.localize();
         }
-        self.ctx.request_repaint();
+        self.ctx.wake();
     }
     pub fn send(&mut self, command: Command) {
         if self.service.commands.send(command).is_err() {
@@ -157,9 +185,15 @@ impl App {
     pub(crate) fn report(&mut self, message: Text) {
         self.notice = Some(message.english().into());
     }
+    // Placement runs inside the scheduler. Re-enqueuing a wake here would bypass
+    // the frame limit during a drag, or repaint the dashboard for a position save.
+    pub(crate) fn mark_placement(&mut self, next: &mut Duration) {
+        self.dirty = Some(Instant::now());
+        *next = (*next).min(Duration::from_millis(500));
+    }
     pub fn mark_config(&mut self) {
         self.dirty = Some(Instant::now());
-        self.ctx.request_repaint_of(egui::ViewportId::ROOT);
+        self.ctx.wake();
     }
     pub(crate) fn check_updates(&mut self) {
         if self.updates.check(&self.ctx) {
@@ -205,6 +239,7 @@ impl App {
             },
         };
         self.invalid_site_address = false;
+        self.account_open = false;
         self.generation += 1;
         self.snapshot = Snapshot {
             generation: self.generation,
@@ -216,6 +251,7 @@ impl App {
     }
     pub fn disconnect(&mut self) {
         self.invalid_site_address = false;
+        self.account_open = false;
         self.generation += 1;
         self.snapshot = Snapshot {
             generation: self.generation,
@@ -254,6 +290,7 @@ impl App {
         self.send(Command::Restore(self.generation, self.config.provider));
     }
     pub fn select_source(&mut self, provider: Provider) {
+        self.account_open = false;
         self.config.provider = provider;
         self.username.clear();
         self.password.zeroize();
@@ -272,36 +309,31 @@ impl App {
         };
         self.send(Command::SelectPatient(self.generation, id));
     }
-    fn hide_dashboard(&mut self) {
-        self.hidden = true;
-        #[cfg(windows)]
-        if self.root_window.set_hidden(true) {
+    pub(crate) fn close_dashboard(&mut self, minimized: bool) {
+        if self.tray.is_some()
+            && (if minimized {
+                self.config.minimize_to_tray
+            } else {
+                self.config.close_to_tray
+            })
+        {
+            self.hidden = true;
+        } else if !minimized {
+            self.quit = true;
+        } else {
             return;
         }
-        self.ctx.send_viewport_cmd_to(
-            egui::ViewportId::ROOT,
-            egui::ViewportCommand::Visible(false),
-        );
+        self.ctx.wake();
     }
     pub fn show_dashboard(&mut self) {
-        #[cfg(windows)]
-        if self.hidden {
-            self.root_window.set_hidden(false);
-        }
         self.popover.close(Instant::now());
-        self.ctx.request_repaint_of(egui::ViewportId::ROOT);
         self.hidden = false;
+        self.focus_requested = true;
         self.page = Page::Dashboard;
-        self.ctx
-            .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Visible(true));
-        self.ctx.send_viewport_cmd_to(
-            egui::ViewportId::ROOT,
-            egui::ViewportCommand::Minimized(false),
-        );
-        self.ctx
-            .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+        self.ctx.wake();
     }
-    fn events(&mut self) {
+    pub(crate) fn tick(&mut self) -> Duration {
+        let mut delay = Duration::from_secs(30);
         while let Ok(event) = self.service.events.try_recv() {
             match event {
                 Event::Alert(generation, kinds) if generation == self.generation => {
@@ -318,6 +350,7 @@ impl App {
                         self.mark_config();
                     }
                     self.statistics.invalidate();
+                    self.data_revision = self.data_revision.wrapping_add(1);
                     self.snapshot = s;
                 }
                 _ => {}
@@ -361,7 +394,6 @@ impl App {
                 }
                 Action::Quit => {
                     self.quit = true;
-                    self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
         }
@@ -371,268 +403,25 @@ impl App {
                 self.send(Command::Save(self.config.clone()));
                 self.dirty = None;
             } else {
-                // Intermediate frames can replace an earlier repaint deadline.
-                self.ctx
-                    .request_repaint_after_for(remaining, egui::ViewportId::ROOT);
+                delay = delay.min(remaining);
             }
         }
-    }
-    fn navigation(&mut self, ctx: &egui::Context) {
-        let p = theme::palette(ctx);
-        egui::TopBottomPanel::top("navigation")
-            .frame(
-                egui::Frame::new()
-                    .fill(p.bg)
-                    .inner_margin(egui::Margin::symmetric(16, 7)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    // Leave the native macOS traffic lights in their usual title-bar position.
-                    if cfg!(target_os = "macos")
-                        && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
-                    {
-                        ui.add_space(72.0);
-                    }
-                    if self.page == Page::Onboarding {
-                        ui::logo(ui, 19.0);
-                        ui.label("Easy Glucose");
-                        return;
-                    }
-                    let on_dashboard = self.page == Page::Dashboard;
-                    let title = match self.page {
-                        Page::Dashboard => Text::Dashboard,
-                        Page::Statistics => Text::Statistics,
-                        _ => Text::Settings,
-                    };
-                    ui.label(RichText::new(title.get()).strong().size(16.0));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (icon, target, label) = if on_dashboard {
-                            (
-                                egui::include_image!("../assets/settings.svg"),
-                                Page::Settings,
-                                Text::Settings,
-                            )
-                        } else {
-                            (
-                                egui::include_image!("../assets/dashboard.svg"),
-                                Page::Dashboard,
-                                Text::Dashboard,
-                            )
-                        };
-                        let button = if on_dashboard && ui.available_width() < 370.0 {
-                            egui::Button::image(ui::tool_icon(ui, icon))
-                        } else {
-                            egui::Button::image_and_text(ui::tool_icon(ui, icon), label.get())
-                        };
-                        if ui::tool_button(ui, button, label.get(), true).clicked() {
-                            self.page = target;
-                        }
-                        if on_dashboard {
-                            if ui::tool_button(
-                                ui,
-                                egui::Button::new(Text::Statistics.get()),
-                                Text::Statistics.get(),
-                                true,
-                            )
-                            .clicked()
-                            {
-                                self.page = Page::Statistics;
-                            }
-                            ui.separator();
-                            ui::dashboard::toolbar(self, ui);
-                        }
-                    });
-                });
-            });
-    }
-}
-impl eframe::App for App {
-    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        // Unpainted corners of the rounded menu-bar window must remain transparent.
-        [0.0; 4]
-    }
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if let Some(started) = self.diagnostics_start.take() {
-            eprintln!(
-                "diagnostic: first UI callback after {:.2} ms",
-                started.elapsed().as_secs_f64() * 1000.0
-            );
-        }
-        self.events();
         if self.updates.poll() {
             self.quit = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        let now = chrono::Utc::now().timestamp();
-        if self
-            .updates
-            .auto_check_due(now, self.config.last_update_check)
-        {
+        if self.updates.auto_check_due(
+            chrono::Utc::now().timestamp(),
+            self.config.last_update_check,
+        ) {
             self.check_updates();
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
-            self.page = Page::Settings;
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::R)) {
-            self.refresh();
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::W)) {
-            self.config.widget_open = !self.config.widget_open;
-            self.mark_config();
-        }
-        if matches!(self.page, Page::Settings | Page::Statistics)
-            && !self.account_open
-            && ui::escape_outside_popup(ctx)
-        {
-            self.page = Page::Dashboard;
-        }
-        if self.first_frame {
-            self.first_frame = false;
-            // Keep the shared alpha-capable GL configuration selected at startup,
-            // but restore AppKit's opaque background (including the title bar)
-            // for the main window only. The rounded popup stays transparent.
-            #[cfg(target_os = "macos")]
-            ctx.send_viewport_cmd_to(
-                egui::ViewportId::ROOT,
-                egui::ViewportCommand::Transparent(false),
-            );
-            if (self.config.start_minimized || self.background)
-                && self.tray.is_some()
-                && self.config.onboarding_done
-            {
-                self.hide_dashboard();
-            }
-        }
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.quit
-            && self.config.close_to_tray
-            && self.tray.is_some()
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.hide_dashboard();
-        }
-        if self.config.minimize_to_tray
-            && self.tray.is_some()
-            && ctx.input(|i| i.viewport().minimized == Some(true))
-        {
-            self.hide_dashboard();
-        }
         #[cfg(windows)]
-        if self.root_window.take_open_request() {
+        if self
+            .root_window
+            .as_ref()
+            .is_some_and(|w| w.take_open_request())
+        {
             self.show_dashboard();
-        }
-        self.navigation(ctx);
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(if self.page == Page::Dashboard {
-                        theme::palette(ctx).surface
-                    } else {
-                        theme::palette(ctx).bg
-                    })
-                    .inner_margin(egui::Margin::symmetric(18, 14)),
-            )
-            .show(ctx, |ui| {
-                if self.page == Page::Dashboard && self.updates.has_update() {
-                    self.updates.controls(ui);
-                    ui.separator();
-                }
-                if let Some((generation, kinds)) = &self.active_alerts
-                    && *generation == self.generation
-                {
-                    let labels = kinds
-                        .iter()
-                        .map(|kind| kind.title().get())
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    ui.horizontal_wrapped(|ui| {
-                        ui.strong(labels);
-                        if ui.small_button(Text::Close.get()).clicked() {
-                            self.active_alerts = None;
-                        }
-                    });
-                }
-                if let Some(message) = self.notice.clone() {
-                    egui::Frame::new()
-                        .fill(theme::ORANGE.gamma_multiply(0.1))
-                        .inner_margin(10)
-                        .corner_radius(8)
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(crate::i18n::notice(&message));
-                                if ui.small_button(Text::Close.get()).clicked() {
-                                    self.notice = None;
-                                }
-                            });
-                        });
-                    ui.add_space(10.0);
-                }
-                if self.page == Page::Settings {
-                    ui.vertical_centered(|ui| ui::settings::header(self, ui));
-                    ui.add_space(12.0);
-                }
-                egui::ScrollArea::vertical()
-                    .id_salt((
-                        match self.page {
-                            Page::Dashboard => "dashboard",
-                            Page::Statistics => "statistics",
-                            Page::Settings => "settings",
-                            Page::Onboarding => "onboarding",
-                        },
-                        if self.page == Page::Settings {
-                            self.settings_tab
-                        } else {
-                            0
-                        },
-                    ))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let width = match self.page {
-                            Page::Dashboard | Page::Statistics => 860.0,
-                            Page::Settings => 700.0,
-                            Page::Onboarding => 560.0,
-                        };
-                        ui::centered_column(ui, width, |ui| match self.page {
-                            Page::Dashboard => ui::dashboard::show(self, ui),
-                            Page::Statistics => ui::statistics::show(self, ui),
-                            Page::Settings => ui::settings::show(self, ui),
-                            Page::Onboarding => ui::settings::onboarding(self, ui),
-                        });
-                    });
-            });
-        ui::settings::account_dialog(self, ctx);
-        ui::widget::window(self, ctx);
-        #[cfg(windows)]
-        {
-            if self.config.clock_widget {
-                let monitor = self.clock_monitor.get_or_insert_with(|| {
-                    crate::platform::clock::ClockMonitor::start(ctx.clone())
-                });
-                if let Some((work, screen)) = monitor.bounds(ctx.zoom_factor()) {
-                    ui::clock::show(self, ctx, work, screen);
-                } else {
-                    self.popover.close(Instant::now());
-                }
-            } else if self.clock_monitor.take().is_some() {
-                self.popover.close(Instant::now());
-            }
-        }
-        if self.popover.open {
-            let id = egui::ViewportId::from_hash_of("menubar_graph");
-            let builder = egui::ViewportBuilder::default()
-                .with_resizable(false)
-                .with_taskbar(false)
-                .with_active(true)
-                .with_always_on_top()
-                .with_inner_size(ui::popover::SIZE)
-                .with_position(self.popover.position);
-            ui::show_floating_window(
-                ctx,
-                id,
-                format!("Easy Glucose · {}", Text::Preview.get()),
-                builder,
-                |ctx| ui::popover::show(self, ctx),
-            );
         }
         if let Some(tray) = &mut self.tray {
             tray.sync_widget_checks(&self.config);
@@ -641,9 +430,11 @@ impl eframe::App for App {
                 .readings
                 .last()
                 .map(|r| {
-                    let mut parts = vec![r.display(self.config.unit), r.trend.arrow().into()];
+                    let mut parts = vec![r.display(self.config.unit)];
                     if r.stale(chrono::Utc::now()) {
                         parts.push(Text::Stale.get().into());
+                    } else {
+                        parts.push(r.trend.arrow().into());
                     }
                     if self.snapshot.state == State::Simulation {
                         parts.push(Text::Demo.get().into());
@@ -663,12 +454,41 @@ impl eframe::App for App {
             );
             tray.update(&title, &tooltip);
         }
-        // One age update per minute, including when the dashboard is hidden. No animation loop.
-        ctx.request_repaint_after(Duration::from_secs(30));
+        delay
     }
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+    pub(crate) fn shutdown(&mut self) {
         self.password.zeroize();
         self.send(Command::Save(self.config.clone()));
         self.send(Command::Shutdown);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Wake;
+    #[test]
+    fn movement_and_data_wakes_can_share_one_slot() {
+        let (wake, events) = Wake::channel();
+        wake.layout();
+        assert!(!wake.take_content());
+        wake.clone().wake();
+        wake.layout();
+        assert_eq!(events.len(), 1);
+        events.try_recv().unwrap();
+        assert!(wake.take_content());
+        assert!(!wake.take_content());
+    }
+    #[test]
+    fn burst_notifications_coalesce_and_rearm() {
+        let (wake, events) = Wake::channel();
+        for _ in 0..100 {
+            wake.wake();
+        }
+        assert_eq!(events.len(), 1);
+        events.try_recv().unwrap();
+        wake.wake();
+        events.try_recv().unwrap();
+        drop(events);
+        wake.wake();
     }
 }

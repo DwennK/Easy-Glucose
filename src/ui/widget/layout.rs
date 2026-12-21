@@ -2,12 +2,13 @@ use crate::{
     platform::widget::{Desktop, Screen},
     storage::{Config, Placement, WidgetFields, WidgetSize},
 };
-use eframe::egui::{Pos2, Rect, Vec2, vec2};
+use emath::{Pos2, Rect, Vec2, vec2};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(crate) struct Widget {
     pub active: String,
+    pub anchor: Vec2,
     pub grab: Option<Vec2>,
     pub expanded: bool,
     transition: Option<Instant>,
@@ -17,6 +18,10 @@ impl Widget {
     pub fn collapse(&mut self) {
         self.expanded = false;
         self.transition = None;
+    }
+
+    pub fn hover_target(&self) -> bool {
+        self.expanded != self.transition.is_some()
     }
 
     pub fn hover(&mut self, inside: bool, now: Instant) -> Option<Duration> {
@@ -174,7 +179,7 @@ pub fn place(screen: &Screen, pos: Pos2, size: Vec2, zoom: f32, snap: bool) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::pos2;
+    use emath::pos2;
 
     fn screen(id: &str, x: f32, scale: f32) -> Screen {
         Screen {

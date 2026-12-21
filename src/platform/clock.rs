@@ -1,4 +1,3 @@
-use eframe::egui;
 use std::{
     mem::size_of,
     sync::mpsc::{self, Receiver, Sender},
@@ -18,10 +17,10 @@ use windows_sys::Win32::{
     },
 };
 
-pub fn cursor_position(pixels_per_point: f32) -> Option<egui::Pos2> {
+pub fn cursor_position(pixels_per_point: f32) -> Option<emath::Pos2> {
     let mut point = POINT::default();
     (unsafe { GetCursorPos(&mut point) } != 0)
-        .then(|| egui::pos2(point.x as f32, point.y as f32) / pixels_per_point)
+        .then(|| emath::pos2(point.x as f32, point.y as f32) / pixels_per_point)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -87,7 +86,7 @@ pub struct ClockMonitor {
 }
 
 impl ClockMonitor {
-    pub fn start(ctx: egui::Context) -> Self {
+    pub fn start(ctx: crate::app::Wake) -> Self {
         let (tx, updates) = mpsc::channel();
         let (stop, stopped) = mpsc::channel();
         let current = work_area();
@@ -102,7 +101,7 @@ impl ClockMonitor {
                         break;
                     }
                     last = area;
-                    ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    ctx.wake();
                 }
             }
         });
@@ -113,7 +112,7 @@ impl ClockMonitor {
         }
     }
 
-    pub fn bounds(&mut self, zoom: f32) -> Option<(egui::Rect, egui::Rect)> {
+    pub fn bounds(&mut self, zoom: f32) -> Option<(emath::Rect, emath::Rect)> {
         for update in self.updates.try_iter() {
             self.current = update;
         }
@@ -121,7 +120,7 @@ impl ClockMonitor {
             let scale = area.dpi as f32 / 96.0 * zoom;
             let rect = |edges: [i32; 4]| {
                 let [l, t, r, b] = edges.map(|v| v as f32 / scale);
-                egui::Rect::from_min_max(egui::pos2(l, t), egui::pos2(r, b))
+                emath::Rect::from_min_max(emath::pos2(l, t), emath::pos2(r, b))
             };
             (rect(area.edges), rect(area.screen))
         })

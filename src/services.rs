@@ -5,7 +5,6 @@ use crate::{
     storage::{self, Config, Store},
 };
 use chrono::{DateTime, Utc};
-use eframe::egui;
 use std::{sync::mpsc, time::Duration};
 use tokio::{sync::mpsc as channel, time::Instant};
 
@@ -158,13 +157,13 @@ pub struct Service {
     join: Option<std::thread::JoinHandle<()>>,
 }
 impl Service {
-    pub fn start(store: Store, config: Config, ctx: egui::Context) -> Result<Self, String> {
+    pub fn start(store: Store, config: Config, ctx: crate::app::Wake) -> Result<Self, String> {
         Self::start_with_credentials(store, config, ctx, Box::new(storage::SystemCredentials))
     }
     fn start_with_credentials(
         store: Store,
         config: Config,
-        ctx: egui::Context,
+        ctx: crate::app::Wake,
         vault: Box<dyn storage::CredentialStore>,
     ) -> Result<Self, String> {
         let (tx, rx) = channel::unbounded_channel();
@@ -180,7 +179,7 @@ impl Service {
                     Ok(rt) => rt.block_on(run(store, config, rx, events, ctx, generation, vault)),
                     Err(_) => {
                         let _ = events.send(Event::Notice(Text::ServiceStart.english().into()));
-                        ctx.request_repaint_of(egui::ViewportId::ROOT);
+                        ctx.wake();
                     }
                 }
             })
@@ -200,9 +199,9 @@ impl Drop for Service {
         }
     }
 }
-fn emit(tx: &mpsc::Sender<Event>, ctx: &egui::Context, event: Event) {
+fn emit(tx: &mpsc::Sender<Event>, ctx: &crate::app::Wake, event: Event) {
     let _ = tx.send(event);
-    ctx.request_repaint_of(egui::ViewportId::ROOT);
+    ctx.wake();
 }
 pub fn backoff(failures: u32, error: &Error) -> u64 {
     if *error == Error::RateLimited {
@@ -232,7 +231,7 @@ async fn run(
     mut config: Config,
     mut commands: channel::UnboundedReceiver<Command>,
     events: mpsc::Sender<Event>,
-    ctx: egui::Context,
+    ctx: crate::app::Wake,
     mut generation: tokio::sync::watch::Receiver<Option<u64>>,
     vault: Box<dyn storage::CredentialStore>,
 ) {
@@ -849,7 +848,7 @@ mod tests {
         let service = Service::start_with_credentials(
             store.clone(),
             Config::default(),
-            egui::Context::default(),
+            crate::app::Wake::default(),
             Box::new(vault.clone()),
         )
         .unwrap();
@@ -926,7 +925,7 @@ mod tests {
         let service = Service::start_with_credentials(
             store.clone(),
             Config::default(),
-            egui::Context::default(),
+            crate::app::Wake::default(),
             Box::new(vault),
         )
         .unwrap();
@@ -982,7 +981,7 @@ mod tests {
         let service = Service::start_with_credentials(
             store.clone(),
             Config::default(),
-            egui::Context::default(),
+            crate::app::Wake::default(),
             Box::new(vault),
         )
         .unwrap();
@@ -1054,7 +1053,7 @@ mod tests {
             let service = Service::start_with_credentials(
                 store.clone(),
                 Config::default(),
-                egui::Context::default(),
+                crate::app::Wake::default(),
                 Box::new(vault),
             )
             .unwrap();
@@ -1116,7 +1115,7 @@ mod tests {
             Service::start_with_credentials(
                 store.clone(),
                 Config::default(),
-                egui::Context::default(),
+                crate::app::Wake::default(),
                 Box::new(vault.clone()),
             )
             .unwrap()
@@ -1197,7 +1196,7 @@ mod tests {
         let service = Service::start_with_credentials(
             store.clone(),
             config.clone(),
-            egui::Context::default(),
+            crate::app::Wake::default(),
             Box::new(vault.clone()),
         )
         .unwrap();
@@ -1267,7 +1266,7 @@ mod tests {
         let service = Service::start_with_credentials(
             store.clone(),
             Config::default(),
-            egui::Context::default(),
+            crate::app::Wake::default(),
             Box::new(vault.clone()),
         )
         .unwrap();

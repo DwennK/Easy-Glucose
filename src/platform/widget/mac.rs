@@ -1,5 +1,5 @@
 use super::{Desktop, Screen};
-use eframe::egui::{Rect, pos2, vec2};
+use emath::{Rect, pos2, vec2};
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 use objc2_app_kit::{
@@ -9,6 +9,20 @@ use objc2_app_kit::{
     NSWindowOrderingMode,
 };
 use objc2_foundation::{NSNumber, NSString};
+
+// Called only on the AppKit thread. Skip per-screen names, device IDs and layout.
+pub fn pointer_inside(bounds: Rect) -> Option<bool> {
+    if NSEvent::pressedMouseButtons() & 1 != 0 {
+        return None;
+    }
+    let top = NSScreen::screens(MainThreadMarker::new()?)
+        .firstObject()?
+        .frame()
+        .size
+        .height;
+    let mouse = NSEvent::mouseLocation();
+    Some(bounds.contains(pos2(mouse.x as f32, (top - mouse.y) as f32)))
+}
 
 pub fn desktop() -> Option<Desktop> {
     let mtm = MainThreadMarker::new()?;
@@ -67,7 +81,7 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
     let view = window.contentView()?;
     // Window and content view are both retained here on the AppKit thread.
     let parent = unsafe { view.superview() }?;
-    // Keep AppKit's material behind the GL surface, never above the text or hit targets.
+    // Keep AppKit's material behind the Metal surface, never above the text or hit targets.
     let tag = NSString::from_str("EasyGlucose.WidgetBackdrop");
     let existing = parent
         .subviews()
@@ -111,4 +125,39 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
         }
     }
     Some(())
+}
+
+fn with_window<T>(title: &str, f: impl FnOnce(&objc2_app_kit::NSWindow) -> T) -> Option<T> {
+    let mtm = MainThreadMarker::new()?;
+    let window = NSApplication::sharedApplication(mtm)
+        .windows()
+        .iter()
+        .find(|w| w.title().to_string() == title)?;
+    Some(f(&window))
+}
+pub fn minimized(title: &str) -> bool {
+    with_window(title, |w| w.isMiniaturized()).unwrap_or(false)
+}
+pub fn show_main(title: &str, show: bool) {
+    with_window(title, |w| {
+        if show {
+            if w.isMiniaturized() {
+                w.deminiaturize(None)
+            }
+            w.makeKeyAndOrderFront(None)
+        } else {
+            w.orderOut(None)
+        }
+    });
+}
+pub fn floating(title: &str, top: bool, passthrough: bool) {
+    with_window(title, |w| {
+        if w.ignoresMouseEvents() != passthrough {
+            w.setIgnoresMouseEvents(passthrough)
+        }
+        let level = if top { 3 } else { 0 };
+        if w.level() != level {
+            w.setLevel(level)
+        }
+    });
 }

@@ -1,5 +1,5 @@
 use super::{Desktop, Screen};
-use eframe::egui::{Rect, pos2};
+use emath::{Rect, pos2};
 use std::{
     cell::RefCell,
     mem::size_of,
@@ -65,6 +65,17 @@ unsafe extern "system" fn collect(monitor: HMONITOR, _: HDC, _: *mut RECT, data:
         }
     }
     1
+}
+
+pub fn pointer_inside(bounds: Rect) -> Option<bool> {
+    let mut point = POINT::default();
+    // These APIs return the current physical cursor coordinates and button state.
+    unsafe {
+        if GetAsyncKeyState(VK_LBUTTON as i32) < 0 || GetCursorPos(&mut point) == 0 {
+            return None;
+        }
+    }
+    Some(bounds.contains(pos2(point.x as f32, point.y as f32)))
 }
 
 pub fn desktop() -> Option<Desktop> {
@@ -146,4 +157,40 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
         }
     }
     Some(())
+}
+
+pub fn physical(r: Rect) -> Rect {
+    let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() }.max(96) as f32 / 96.;
+    Rect::from_min_max(r.min * scale, r.max * scale)
+}
+pub fn minimized(title: &str) -> bool {
+    super::super::own_window(title).is_some_and(|h| unsafe { IsIconic(h) != 0 })
+}
+pub fn floating(title: &str, top: bool, passthrough: bool) {
+    let Some(hwnd) = super::super::own_window(title) else {
+        return;
+    };
+    unsafe {
+        let old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let mut style = (old | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
+        if passthrough {
+            style |= (WS_EX_TRANSPARENT | WS_EX_LAYERED) as isize;
+        } else {
+            style &= !(WS_EX_TRANSPARENT as isize);
+        }
+        if old != style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+        }
+        if (old & WS_EX_TOPMOST as isize != 0) != top {
+            SetWindowPos(
+                hwnd,
+                if top { HWND_TOPMOST } else { HWND_NOTOPMOST },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+            );
+        }
+    }
 }

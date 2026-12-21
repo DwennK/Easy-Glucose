@@ -2,18 +2,22 @@
 name = "easy-glucose"
 version = "1.6.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100"
 description = "A quiet, native glucose companion"
 license = "MIT"
 
 [dependencies]
 velopack = "=1.2.161"
-eframe = { version = "=0.33.3", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
-egui_plot = "=0.34.1"
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+async-channel = "2"
+futures-lite = "2"
+emath = "=0.33.3"
+resvg = { version = "0.45", default-features = false }
+unicode-segmentation = "1"
 epaint_default_fonts = "=0.33.3"
 pdf-writer = "0.14"
 ttf-parser = "0.25"
-egui_extras = { version = "=0.33.3", default-features = false, features = ["svg"] }
 tokio = { version = "1.48", features = ["rt", "time", "sync", "macros"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

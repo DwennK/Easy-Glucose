@@ -1,5 +1,4 @@
 use crate::i18n::Text;
-use eframe::egui;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, sources::GithubSource};
 
@@ -57,7 +56,7 @@ impl Updates {
 
     fn start(
         &mut self,
-        ctx: &egui::Context,
+        ctx: &crate::app::Wake,
         status: Status,
         work: impl FnOnce(UpdateManager) -> Result<Status, velopack::Error> + Send + 'static,
     ) -> bool {
@@ -73,12 +72,12 @@ impl Updates {
         self.pending = Some(rx);
         std::thread::spawn(move || {
             let _ = tx.send(work(manager).unwrap_or(Status::Failed));
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            ctx.wake();
         });
         true
     }
 
-    pub fn check(&mut self, ctx: &egui::Context) -> bool {
+    pub fn check(&mut self, ctx: &crate::app::Wake) -> bool {
         self.start(ctx, Status::Checking, |manager| {
             Ok(match manager.check_for_updates()? {
                 UpdateCheck::UpdateAvailable(info) => Status::Available(info),
@@ -104,49 +103,36 @@ impl Updates {
         matches!(self.status, Status::Restart)
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui) {
+    pub fn message(&self) -> String {
         match &self.status {
-            Status::Available(info) => {
-                let install = ui
-                    .horizontal_wrapped(|ui| {
-                        ui.label(format!(
-                            "{} {}",
-                            Text::UpdateAvailable.get(),
-                            info.TargetFullRelease.Version
-                        ));
-                        ui.button(Text::InstallUpdate.get()).clicked()
-                    })
-                    .inner;
-                if install {
-                    let info = info.clone();
-                    self.start(ui.ctx(), Status::Installing, move |manager| {
-                        manager.download_updates(&info, None)?;
-                        manager.wait_exit_then_apply_updates(
-                            &*info,
-                            false,
-                            true,
-                            std::iter::empty::<&str>(),
-                        )?;
-                        Ok(Status::Restart)
-                    });
-                }
-            }
-            Status::InstallFailed => {
-                ui.label(Text::UpdateFailed.get());
-                if ui.button(Text::CheckUpdate.get()).clicked() {
-                    self.check(ui.ctx());
-                }
-            }
-            Status::Idle | Status::Restart => {}
-            other => {
-                let label = match other {
-                    Status::Checking => Text::CheckingUpdate,
-                    Status::Current => Text::AppCurrent,
-                    Status::Installing => Text::InstallingUpdate,
-                    _ => Text::UpdateFailed,
-                };
-                ui.label(label.get());
-            }
+            Status::Idle | Status::Restart => String::new(),
+            Status::Available(info) => format!(
+                "{} {}",
+                Text::UpdateAvailable.get(),
+                info.TargetFullRelease.Version
+            ),
+            Status::Checking => Text::CheckingUpdate.get().into(),
+            Status::Current => Text::AppCurrent.get().into(),
+            Status::Installing => Text::InstallingUpdate.get().into(),
+            _ => Text::UpdateFailed.get().into(),
+        }
+    }
+    pub fn available(&self) -> bool {
+        matches!(self.status, Status::Available(_))
+    }
+    pub fn install(&mut self, ctx: &crate::app::Wake) {
+        if let Status::Available(info) = &self.status {
+            let info = info.clone();
+            self.start(ctx, Status::Installing, move |manager| {
+                manager.download_updates(&info, None)?;
+                manager.wait_exit_then_apply_updates(
+                    &*info,
+                    false,
+                    true,
+                    std::iter::empty::<&str>(),
+                )?;
+                Ok(Status::Restart)
+            });
         }
     }
 }

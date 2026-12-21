@@ -1,5 +1,4 @@
 use crate::{i18n::Text, storage::Config};
-use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
 use tray_icon::menu::CheckMenuItem;
 use tray_icon::{
@@ -33,7 +32,7 @@ pub struct Tray {
     last_title: String,
 }
 impl Tray {
-    pub fn new(ctx: egui::Context, config: &Config) -> Result<Self, String> {
+    pub fn new(ctx: crate::app::Wake, config: &Config) -> Result<Self, String> {
         let menu = Menu::new();
         let dashboard = MenuItem::new(Text::OpenApp.get(), true, None);
         let settings = MenuItem::new(Text::Settings.get(), true, None);
@@ -93,7 +92,7 @@ impl Tray {
                     && clicked == id
                 {
                     let _ = click_tx.send(Action::Popover);
-                    click_ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    click_ctx.wake();
                 }
             }));
         }
@@ -108,7 +107,7 @@ impl Tray {
             #[cfg(windows)]
             if event.id == cid {
                 let _ = tx.send(Action::ClockWidget);
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
+                ctx.wake();
                 return;
             }
             let action = if event.id == did {
@@ -126,7 +125,7 @@ impl Tray {
             };
             if let Some(action) = action {
                 let _ = tx.send(action);
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
+                ctx.wake();
             }
         }));
         Ok(Self {
@@ -143,7 +142,7 @@ impl Tray {
     /// Cocoa coordinates are points. Use the status item's own display, not the
     /// main window's Retina scale, so a second monitor can have a different DPI.
     #[cfg(target_os = "macos")]
-    pub fn popover_position(&self, size: egui::Vec2) -> Option<egui::Pos2> {
+    pub fn popover_position(&self, size: emath::Vec2) -> Option<emath::Pos2> {
         let mtm = objc2::MainThreadMarker::new()?;
         let item = self.icon.ns_status_item()?;
         let button = item.button(mtm)?;
@@ -152,9 +151,9 @@ impl Tray {
         let screens = objc2_app_kit::NSScreen::screens(mtm);
         let primary_height = screens.firstObject()?.frame().size.height;
         let to_rect = |x: f64, y: f64, width: f64, height: f64| {
-            egui::Rect::from_min_size(
-                egui::pos2(x as f32, (primary_height - y - height) as f32),
-                egui::vec2(width as f32, height as f32),
+            emath::Rect::from_min_size(
+                emath::pos2(x as f32, (primary_height - y - height) as f32),
+                emath::vec2(width as f32, height as f32),
             )
         };
         // The status window can include padding beyond the clickable button.
@@ -229,15 +228,20 @@ pub fn icon_rgba(size: u32, monochrome: bool) -> Vec<u8> {
     } else {
         include_bytes!("../../assets/app-icon.svg")
     };
-    let image = egui_extras::image::load_svg_bytes_with_size(
-        svg,
-        egui::load::SizeHint::Width(size),
-        &Default::default(),
-    )
-    .expect("bundled icon SVG must be valid");
-    image
-        .pixels
+    let tree = resvg::usvg::Tree::from_data(svg, &Default::default()).expect("bundled SVG");
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).expect("icon dimensions");
+    let scale = size as f32 / tree.size().width();
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    pixmap
+        .pixels()
         .iter()
-        .flat_map(|pixel| pixel.to_srgba_unmultiplied())
+        .flat_map(|pixel| {
+            let p = pixel.demultiply();
+            [p.red(), p.green(), p.blue(), p.alpha()]
+        })
         .collect()
 }

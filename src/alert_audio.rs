@@ -211,7 +211,7 @@ impl Playback {
         rules: Vec<Rule>,
         directory: PathBuf,
         events: std::sync::mpsc::Sender<crate::services::Event>,
-        ctx: eframe::egui::Context,
+        ctx: crate::app::Wake,
     ) {
         let Some(cancel) = self.begin(!alerts.is_empty()) else {
             return;
@@ -241,7 +241,7 @@ impl Playback {
                     let _ = events.send(crate::services::Event::Notice(
                         Text::NotificationError.english().into(),
                     ));
-                    ctx.request_repaint_of(eframe::egui::ViewportId::ROOT);
+                    ctx.wake();
                 }
             });
         }
@@ -253,7 +253,7 @@ impl Playback {
                 }
                 if let Err(error) = play(&rule, &directory, cancelled) {
                     let _ = events.send(crate::services::Event::Notice(error.english().into()));
-                    ctx.request_repaint_of(eframe::egui::ViewportId::ROOT);
+                    ctx.wake();
                 }
             }
         });

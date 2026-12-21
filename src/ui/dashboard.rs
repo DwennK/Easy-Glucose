@@ -1,29 +1,8 @@
-use crate::i18n::Text;
-use crate::{
-    app::App,
-    core::{GAP_SECONDS, Limit, Reading, STALE_SECONDS, Unit, nearest_reading},
-    services::State,
-    storage::Config,
-    ui::{self, theme},
-};
+use super::*;
+#[cfg(test)]
+use crate::core::Unit;
+use crate::core::{GAP_SECONDS, Limit, Reading, STALE_SECONDS, nearest_reading};
 use chrono::{Local, Utc};
-use eframe::egui::{self, RichText};
-use egui_plot::{HLine, Plot, PlotPoints, Points, Polygon, VLine};
-
-const LOW_GUIDE: egui::Color32 = egui::Color32::from_rgb(232, 64, 75);
-const HIGH_GUIDE: egui::Color32 = egui::Color32::from_rgb(233, 184, 32);
-
-pub fn reading_color(app: &App) -> egui::Color32 {
-    let p = theme::palette(&app.ctx);
-    match app.snapshot.readings.last() {
-        Some(r) if !r.stale(Utc::now()) => match glucose_zone(r, &app.config) {
-            Zone::Below => theme::RED,
-            Zone::Within => theme::GREEN,
-            Zone::Above => theme::ORANGE,
-        },
-        _ => p.muted,
-    }
-}
 pub fn freshness(reading: &Reading) -> String {
     relative_age(reading.age_seconds(Utc::now()))
 }
@@ -56,188 +35,6 @@ fn relative_age(age: i64) -> String {
     }
 }
 
-pub fn toolbar(app: &mut App, ui: &mut egui::Ui) {
-    let label = if app.config.widget_open {
-        Text::HideWidget
-    } else {
-        Text::ShowWidget
-    };
-    let widget = ui::tool_icon(ui, egui::include_image!("../../assets/widget.svg"));
-    if ui::tool_button(
-        ui,
-        egui::Button::image(widget).selected(app.config.widget_open),
-        label.get(),
-        true,
-    )
-    .clicked()
-    {
-        app.config.widget_open = !app.config.widget_open;
-        app.mark_config();
-    }
-    let refresh = ui::tool_icon(ui, egui::include_image!("../../assets/refresh.svg"));
-    if ui::tool_button(
-        ui,
-        egui::Button::image(refresh),
-        Text::Refresh.get(),
-        app.can_refresh(),
-    )
-    .clicked()
-    {
-        app.refresh();
-    }
-}
-
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    if let Some(error) = &app.snapshot.error {
-        ui.colored_label(
-            theme::ink(ui.ctx(), theme::ORANGE),
-            crate::i18n::notice(error),
-        );
-        ui.add_space(6.0);
-    }
-    if let Some(reading) = app.snapshot.readings.last() {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(reading.display(app.config.unit)).size(52.0));
-            ui::muted(ui, app.config.unit.label());
-            ui.label(
-                RichText::new(reading.trend.arrow())
-                    .size(27.0)
-                    .color(theme::ink(ui.ctx(), reading_color(app))),
-            );
-            let delta = app.snapshot.current_delta(Utc::now());
-            let width = ui.available_width();
-            ui.allocate_ui_with_layout(
-                egui::vec2(width, if delta.is_some() { 45.0 } else { 18.0 }),
-                egui::Layout::top_down(egui::Align::Max),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    if let Some((change, minutes)) = delta {
-                        let p = theme::palette(ui.ctx());
-                        let mut line = egui::text::LayoutJob::default();
-                        let amount = if change == 0.0 {
-                            app.config.unit.format(0.0)
-                        } else {
-                            app.config.unit.delta(change)
-                        };
-                        line.append(
-                            &amount,
-                            0.0,
-                            egui::TextFormat::simple(egui::FontId::proportional(25.0), p.text),
-                        );
-                        line.append(
-                            app.config.unit.label(),
-                            4.0,
-                            egui::TextFormat::simple(egui::FontId::proportional(13.0), p.muted),
-                        );
-                        ui.label(line);
-                        ui::muted(
-                            ui,
-                            format!(
-                                "{} · {minutes} {}",
-                                reading.trend.label(),
-                                Text::Minute.get()
-                            ),
-                        );
-                    } else {
-                        ui::muted(ui, reading.trend.label());
-                    }
-                },
-            );
-        });
-        ui.horizontal_wrapped(|ui| {
-            if app.snapshot.state == State::Simulation {
-                ui.scope(|ui| ui::pill(ui, Text::DemoReadings.get(), theme::ORANGE, false))
-                    .response
-                    .on_hover_text(Text::DemoDisclaimer.get());
-            }
-            if !reading.stale(Utc::now()) {
-                match glucose_zone(reading, &app.config) {
-                    Zone::Below => ui::pill(ui, Text::Below.get(), theme::RED, false),
-                    Zone::Above => ui::pill(ui, Text::Above.get(), theme::ORANGE, false),
-                    Zone::Within => {}
-                }
-            }
-            ui::muted(
-                ui,
-                format!(
-                    "{} {}  ·  {}",
-                    Text::Measured.get(),
-                    reading.measured_at.with_timezone(&Local).format("%H:%M"),
-                    freshness(reading)
-                ),
-            );
-        });
-    } else if app.snapshot.state.needs_account() {
-        ui::muted(ui, Text::ConnectHint.get());
-        if ui::primary(ui, Text::ConnectSource.get()).clicked() {
-            app.account_open = true;
-        }
-    } else {
-        ui::muted(ui, Text::Waiting.get());
-    }
-    ui.separator();
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(Text::History.get()).size(16.0).strong())
-            .on_hover_text(Text::HoverHelp.get());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui::history_period(ui, &mut app.config.period_hours) {
-                app.mark_config();
-            }
-        });
-    });
-    ui.add_space(4.0);
-    chart(
-        ui,
-        "main_chart",
-        &app.snapshot.readings,
-        &app.config,
-        ui.available_width() / 1.8,
-        false,
-    );
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        for (title, level, color) in [
-            (Text::Low, app.config.low, LOW_GUIDE),
-            (Text::High, app.config.high, HIGH_GUIDE),
-        ] {
-            let (swatch, _) = ui.allocate_exact_size(egui::vec2(12.0, 6.0), egui::Sense::hover());
-            ui.painter().hline(
-                swatch.x_range(),
-                swatch.center().y,
-                egui::Stroke::new(2.0_f32, color),
-            );
-            ui.small(format!(
-                "{} {}",
-                title.get(),
-                app.config.unit.format(level.into())
-            ));
-        }
-        ui.small(app.config.unit.label());
-        let mut source = format!(
-            "{} · {}",
-            app.snapshot.provider.label(),
-            app.snapshot.state.label()
-        );
-        if let Some(t) = app.snapshot.last_sync {
-            source.push_str(&format!(
-                " · {} {}",
-                Text::Synced.get(),
-                t.with_timezone(&Local).format("%H:%M")
-            ));
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(source)
-                        .size(11.0)
-                        .color(theme::palette(ui.ctx()).muted),
-                )
-                .wrap(),
-            );
-        });
-    });
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Zone {
     Below,
@@ -262,240 +59,405 @@ fn visible_readings(readings: &[Reading], start: i64, end: i64) -> &[Reading] {
     &readings[first..past_last]
 }
 
-pub fn chart(
-    ui: &mut egui::Ui,
-    id: &str,
-    readings: &[Reading],
-    config: &Config,
-    height: f32,
-    mini: bool,
-) {
-    let now = Utc::now().timestamp() as f64;
-    let hours = config.period_hours;
-    let start = now - f64::from(hours) * 3600.0;
-    let end = now + f64::from(hours) * 54.0;
-    let unit = config.unit;
-    let low = unit.convert(config.low.into());
-    let high = unit.convert(config.high.into());
-    let visible = visible_readings(readings, start as i64, end as i64);
-    let Some(latest) = visible.last() else {
-        let message = if readings.is_empty() {
-            Text::NoData.get().to_owned()
-        } else {
-            Text::NoDataPeriod
-                .get()
-                .replace("{hours}", &hours.to_string())
-        };
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), height),
-            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-            |ui| ui::muted(ui, message),
-        );
-        return;
-    };
-    let point = |r: &Reading| {
-        [
-            r.measured_at.timestamp() as f64,
-            unit.convert(r.mgdl.into()),
-        ]
-    };
-    let values = visible.iter().map(|r| unit.convert(r.mgdl.into()));
-    let dark = ui.visuals().dark_mode;
-    let y_low = if mini {
-        values.clone().fold(low, f64::min) - unit.convert(15.0)
-    } else {
-        values.clone().fold(unit.convert(35.0), f64::min) - unit.convert(5.0)
-    };
-    let y_high = if mini {
-        values.fold(high, f64::max) + unit.convert(20.0)
-    } else {
-        values.fold(unit.convert(410.0), f64::max) + unit.convert(5.0)
-    };
-    let point_color = if dark {
-        egui::Color32::from_rgb(237, 241, 247)
-    } else {
-        egui::Color32::from_rgb(35, 39, 44)
-    };
-    let grid_color = theme::palette(ui.ctx()).line.gamma_multiply(0.55);
-    let response = Plot::new((id, hours, unit.label()))
-        .height(height)
-        .show_axes([!mini, !mini])
-        .show_grid([false, false])
-        .y_grid_spacer(egui_plot::uniform_grid_spacer(move |_| {
-            if unit == Unit::Mmol {
-                [5.0, 10.0, 20.0]
-            } else {
-                [50.0, 100.0, 200.0]
-            }
-        }))
-        .y_axis_position(egui_plot::HPlacement::Right)
-        .show_background(false)
-        .allow_drag(false)
-        .allow_zoom(false)
-        .allow_boxed_zoom(false)
-        .allow_double_click_reset(false)
-        .allow_scroll(false)
-        .show_x(false)
-        .show_y(false)
-        .include_x(start)
-        .include_x(end)
-        .include_y(y_low)
-        .include_y(y_high)
-        .default_x_bounds(start, end)
-        .default_y_bounds(y_low, y_high)
-        .set_margin_fraction(egui::vec2(0.02, 0.0))
-        .x_grid_spacer(egui_plot::uniform_grid_spacer(move |input| {
-            let hours = (input.bounds.1 - input.bounds.0) / 3600.0;
-            if hours <= 6.5 {
-                [900.0, 3600.0, 7200.0]
-            } else {
-                [3600.0, 10800.0, 21600.0]
-            }
-        }))
-        .x_axis_formatter(|mark, _| {
-            chrono::DateTime::from_timestamp(mark.value as i64, 0)
-                .map(|t| t.with_timezone(&Local).format("%H:%M").to_string())
-                .unwrap_or_default()
-        })
-        .y_axis_formatter(move |mark, _| {
-            if unit == Unit::Mmol {
-                crate::i18n::decimal(format!("{:.1}", mark.value))
-            } else {
-                format!("{:.0}", mark.value)
-            }
-        })
-        .show(ui, |plot| {
-            if !mini {
-                let interval = if unit == Unit::Mmol { 5.0 } else { 50.0 };
-                for tick in (y_low / interval).ceil() as i32..=(y_high / interval).floor() as i32 {
-                    plot.hline(
-                        HLine::new("", f64::from(tick) * interval)
-                            .color(grid_color)
-                            .width(0.6_f32)
-                            .allow_hover(false),
-                    );
-                }
-            }
-            plot.polygon(
-                Polygon::new(
-                    Text::Guides.get(),
-                    PlotPoints::from(vec![[start, low], [end, low], [end, high], [start, high]]),
-                )
-                .fill_color(if dark {
-                    egui::Color32::from_rgb(51, 59, 69)
-                } else {
-                    egui::Color32::from_rgb(235, 237, 240)
-                })
-                .stroke(egui::Stroke::NONE)
-                .allow_hover(false),
-            );
-            for (bound, color) in [(low, LOW_GUIDE), (high, HIGH_GUIDE)] {
-                plot.hline(
-                    HLine::new(Text::Guide.get(), bound)
-                        .color(color)
-                        .width(if mini { 1.0 } else { 1.5_f32 })
-                        .allow_hover(false),
-                );
-            }
-            // Each dot is an actual sample. Missing samples remain gaps, with no interpolation.
-            let colors = [LOW_GUIDE, point_color, HIGH_GUIDE];
-            let mut groups: [Vec<[f64; 2]>; 3] = Default::default();
-            for r in visible {
-                groups[glucose_zone(r, config) as usize].push(point(r));
-            }
-            for (points, color) in groups.into_iter().zip(colors) {
-                if !points.is_empty() {
-                    plot.points(
-                        Points::new(Text::Reading.get(), PlotPoints::from(points))
-                            .color(color)
-                            .radius(if mini { 1.5_f32 } else { 2.8 })
-                            .allow_hover(false),
-                    );
-                }
-            }
-            plot.points(
-                Points::new(Text::Latest.get(), PlotPoints::from(vec![point(latest)]))
-                    .color(colors[glucose_zone(latest, config) as usize])
-                    .radius(if mini { 2.7 } else { 5.0_f32 })
-                    .allow_hover(false),
-            );
-            // The whole plot is the hit target. Only horizontal position chooses a reading.
-            let pointer = plot.ctx().input(|i| i.pointer.hover_pos())?;
-            if !plot.response().hovered() || !plot.transform().frame().contains(pointer) {
-                return None;
-            }
-            let time = plot.pointer_coordinate()?.x;
-            let selected = nearest_reading(visible, time, start, end)?;
-            let [t, y] = point(selected);
-            plot.vline(
-                VLine::new(Text::SelectedReading.get(), t)
-                    .color(theme::ACCENT)
-                    .width(1.0_f32)
-                    .allow_hover(false),
-            );
-            plot.points(
-                Points::new(Text::Selection.get(), PlotPoints::from(vec![[t, y]]))
-                    .color(colors[glucose_zone(selected, config) as usize])
-                    .radius(if mini { 3.5 } else { 5.5_f32 })
-                    .allow_hover(false),
-            );
-            Some((selected, (time - t).abs(), pointer))
-        });
-    if let Some((reading, distance, pointer)) = response.inner {
-        // A non-interactive overlay cannot steal hover from the chart as the pointer moves.
-        // Both text and marker use the same selected sample, including sensor limit values.
-        let mut text = format!(
-            "{} {}\n{}",
-            reading.display(unit),
-            unit.label(),
-            reading
-                .measured_at
-                .with_timezone(&Local)
-                .format("%d.%m · %H:%M")
-        );
-        if distance > GAP_SECONDS as f64 / 2.0 {
-            text.push_str(&format!(
-                "\n{} · {} {}",
-                Text::Nearest.get(),
-                (distance / 60.0).ceil() as u64,
-                Text::Minute.get()
-            ));
+impl Palette {
+    fn zone(self, z: Zone) -> Rgba {
+        match z {
+            Zone::Below => self.red,
+            Zone::Within => self.green,
+            Zone::Above => self.amber,
         }
-        let p = theme::palette(ui.ctx());
-        let painter = ui.ctx().layer_painter(egui::LayerId::new(
-            egui::Order::Tooltip,
-            response.response.id.with("reading"),
-        ));
-        let bounds = ui.ctx().content_rect().shrink(6.0);
-        let galley = painter.layout(
-            text,
-            egui::FontId::proportional(13.0),
-            p.text,
-            (bounds.width() - 20.0).clamp(1.0, 280.0),
-        );
-        let size = galley.size() + egui::vec2(20.0, 16.0);
-        let mut origin = pointer + egui::vec2(14.0, 14.0);
-        if origin.x + size.x > bounds.right() {
-            origin.x = pointer.x - size.x - 14.0;
-        }
-        if origin.y + size.y > bounds.bottom() {
-            origin.y = pointer.y - size.y - 14.0;
-        }
-        origin = origin
-            .max(bounds.min)
-            .min((bounds.max - size).max(bounds.min));
-        let rect = egui::Rect::from_min_size(origin, size);
-        painter.rect_filled(rect, 7, p.surface);
-        painter.rect_stroke(
-            rect,
-            7,
-            egui::Stroke::new(1.0_f32, p.line),
-            egui::StrokeKind::Inside,
-        );
-        painter.galley(rect.min + egui::vec2(10.0, 8.0), galley, p.text);
+    }
+    pub(super) fn reading(self, m: &Model) -> Rgba {
+        m.snapshot
+            .readings
+            .last()
+            .filter(|r| !r.stale(Utc::now()))
+            .map_or(self.muted, |r| self.zone(glucose_zone(r, &m.config)))
     }
 }
-
+impl Ui {
+    pub(super) fn periods(&self, m: &Model) -> Div {
+        let mut controls = row().gap_1();
+        for h in Config::HISTORY_PERIODS {
+            controls = controls.child(
+                self.button(
+                    format!("{h} {}", Text::Hour.get()),
+                    m.config.period_hours == h,
+                    move |m| m.config.period_hours = h,
+                )
+                .px_2(),
+            );
+        }
+        controls
+    }
+    pub(super) fn value(&self, m: &Model, font: f32, trend: bool, unit: bool) -> Div {
+        let reading = m.snapshot.readings.last();
+        let value = reading.map_or_else(|| "—".into(), |r| r.display(m.config.unit));
+        let arrow = reading
+            .filter(|r| trend && !r.stale(Utc::now()))
+            .map_or("", |r| r.trend.arrow());
+        let color = self.p.reading(m);
+        let description = format!(
+            "{} {} {} {}",
+            value,
+            m.config.unit.label(),
+            arrow,
+            reading
+                .map(freshness)
+                .unwrap_or_else(|| Text::NoReading.get().into())
+        );
+        row()
+            .gap_2()
+            .line_height(relative(1.1))
+            .child(
+                div()
+                    .id("reading")
+                    .role(Role::Label)
+                    .aria_label(description)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(font))
+                    .child(value),
+            )
+            .when(!arrow.is_empty(), |s| {
+                s.child(
+                    div()
+                        .text_size(px(font * 0.62))
+                        .text_color(color)
+                        .child(arrow),
+                )
+            })
+            .when(unit, |s| s.child(self.hint(m.config.unit.label())))
+    }
+    fn summary(&self, m: &Model, small: bool) -> Div {
+        let mut box_ = col().gap_1();
+        if let Some(r) = m.snapshot.readings.last() {
+            let mut values = row().flex_wrap().justify_between().child(self.value(
+                m,
+                if small { 38. } else { 62. },
+                true,
+                true,
+            ));
+            if let Some((change, mins)) = m.snapshot.current_delta(Utc::now()) {
+                let unit = m.config.unit;
+                let delta = if change == 0. {
+                    unit.format(0.)
+                } else {
+                    unit.delta(change)
+                };
+                values = values.child(
+                    col()
+                        .items_end()
+                        .gap_0()
+                        .child(heading(format!("{delta} {}", unit.label())))
+                        .child(self.hint(format!(
+                            "{} · {mins} {}",
+                            r.trend.label(),
+                            Text::Minute.get()
+                        ))),
+                );
+            }
+            let mut status = row().flex_wrap();
+            if m.snapshot.state == State::Simulation {
+                status = status.child(self.badge(Text::Demo.get(), self.p.amber))
+            }
+            if !r.stale(Utc::now()) {
+                let zone = glucose_zone(r, &m.config);
+                if zone != Zone::Within {
+                    status = status.child(
+                        self.badge(
+                            if zone == Zone::Below {
+                                Text::Below
+                            } else {
+                                Text::Above
+                            }
+                            .get(),
+                            self.p.zone(zone),
+                        ),
+                    )
+                }
+            }
+            status = status.child(self.hint(format!(
+                "{} {}  ·  {}",
+                Text::Measured.get(),
+                r.measured_at.with_timezone(&Local).format("%H:%M"),
+                freshness(r)
+            )));
+            box_ = box_.child(values).child(status);
+        } else if m.snapshot.state.needs_account() {
+            box_ = box_
+                .child(self.hint(Text::ConnectHint.get()))
+                .child(self.button(Text::ConnectSource.get(), true, |m| {
+                    m.show_dashboard();
+                    m.page = Page::Settings;
+                    m.settings_tab = 1;
+                }));
+        } else {
+            box_ = box_.child(self.hint(Text::Waiting.get()))
+        }
+        box_
+    }
+    pub(super) fn dashboard(&self, m: &Model) -> Div {
+        let mut view = col().gap_3();
+        let s = &m.snapshot;
+        let mut status = row().justify_between().flex_wrap().child(self.button(
+            format!("{}  ·  {}", s.provider.label(), s.state.label()),
+            false,
+            |a| {
+                a.page = Page::Settings;
+                a.settings_tab = 1;
+            },
+        ));
+        let mut actions = row();
+        if let Some(sync) = s.last_sync {
+            actions = actions.child(self.hint(format!(
+                "{} {}",
+                Text::Synced.get(),
+                sync.with_timezone(&Local).format("%H:%M")
+            )))
+        }
+        if m.can_refresh() {
+            actions = actions.child(self.button(
+                format!("↻  {}", Text::Refresh.get()),
+                false,
+                Model::refresh,
+            ))
+        }
+        status = status.child(actions);
+        if let Some(error) = &s.error {
+            view = view.child(
+                div()
+                    .text_color(self.p.red)
+                    .child(crate::i18n::notice(error).to_string()),
+            )
+        }
+        let c = &m.config;
+        let legend = row()
+            .flex_wrap()
+            .child(self.badge(
+                format!("{}  {}", Text::Low.get(), c.unit.format(c.low.into())),
+                self.p.red,
+            ))
+            .child(self.badge(
+                format!("{}  {}", Text::High.get(), c.unit.format(c.high.into())),
+                self.p.amber,
+            ))
+            .child(self.hint(c.unit.label()));
+        view = view
+            .child(self.card().child(status).child(self.summary(m, false)))
+            .child(
+                self.card()
+                    .gap_3()
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .justify_between()
+                            .child(heading(Text::History.get()))
+                            .child(self.periods(m)),
+                    )
+                    .child(self.chart(m, 260., false))
+                    .child(legend),
+            );
+        if s.state == State::Simulation {
+            view = view.child(self.hint(Text::DemoDisclaimer.get()))
+        }
+        view
+    }
+    pub(super) fn preview(&self, m: &Model) -> Div {
+        col()
+            .size_full()
+            .bg(self.p.panel)
+            .rounded_xl()
+            .p_3()
+            .child(
+                row()
+                    .justify_between()
+                    .child(self.button(Text::Dashboard.get(), false, Model::show_dashboard))
+                    .child(self.button(Text::Settings.get(), false, |m| {
+                        m.show_dashboard();
+                        m.page = Page::Settings
+                    }))
+                    .child(
+                        self.button("×", false, |m| m.popover.close(Instant::now()))
+                            .aria_label(Text::Close.get()),
+                    ),
+            )
+            .child(self.summary(m, true))
+            .child(self.periods(m))
+            .child(self.chart(m, 172., false))
+    }
+    pub(super) fn chart(&self, m: &Model, height: f32, mini: bool) -> impl IntoElement + use<> {
+        let p = self.p;
+        let c = &m.config;
+        let hours = c.period_hours;
+        let now = Utc::now().timestamp();
+        let start = now - i64::from(hours) * 3600;
+        let end = now + i64::from(hours) * 54;
+        let readings = visible_readings(&m.snapshot.readings, start, end);
+        let frame = div().w_full().h(px(height)).flex_none();
+        if readings.is_empty() {
+            let label = if m.snapshot.readings.is_empty() {
+                Text::NoData.get().into()
+            } else {
+                Text::NoDataPeriod
+                    .get()
+                    .replace("{hours}", &hours.to_string())
+            };
+            return frame
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(self.hint(label))
+                .into_any_element();
+        }
+        let colors = readings
+            .iter()
+            .map(|r| p.zone(glucose_zone(r, c)))
+            .collect::<Vec<_>>();
+        let data = readings.to_vec();
+        let (low, high, unit) = (c.low as f32, c.high as f32, c.unit);
+        let floor = data.iter().map(|r| r.mgdl as f32).fold(low, f32::min) - 20.;
+        let ceil = data.iter().map(|r| r.mgdl as f32).fold(high, f32::max) + 20.;
+        let plot = canvas(
+            |_, _, _| (),
+            move |bounds, _, w, cx| {
+                let width = f32::from(bounds.size.width) - if mini { 12. } else { 53. };
+                let height = f32::from(bounds.size.height) - if mini { 12. } else { 34. };
+                if width < 10. || height < 10. {
+                    return;
+                }
+                let origin = bounds.origin + point(px(6.), px(6.));
+                let at = |x: f32, y: f32| origin + point(px(x), px(y));
+                let y = |v: f32| (ceil - v) / (ceil - floor) * height;
+                let x = |t: i64| (t - start) as f32 / (end - start) as f32 * width;
+                let rect =
+                    |x: f32, y: f32, a: f32, b: f32| Bounds::new(at(x, y), size(px(a), px(b)));
+                let text =
+                    |w: &mut Window, cx: &mut gpui::App, s: String, x: f32, y: f32, color: Rgba| {
+                        let run = TextRun {
+                            len: s.len(),
+                            font: w.text_style().font(),
+                            color: color.into(),
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let line = w.text_system().shape_line(s.into(), px(11.), &[run], None);
+                        let _ = line.paint(at(x, y), px(16.), TextAlign::Left, None, w, cx);
+                    };
+                w.paint_quad(fill(
+                    rect(0., y(high), width, y(low) - y(high)),
+                    p.green.alpha(0.065),
+                ));
+                if !mini {
+                    for i in 0..=4 {
+                        let t = start + i * (now - start) / 4;
+                        let xx = x(t);
+                        w.paint_quad(fill(rect(xx, 0., 1., height), p.line));
+                        if let Some(dt) = chrono::DateTime::from_timestamp(t, 0) {
+                            text(
+                                w,
+                                cx,
+                                dt.with_timezone(&Local).format("%H:%M").to_string(),
+                                (xx - 14.).max(0.),
+                                height + 6.,
+                                p.muted,
+                            )
+                        }
+                    }
+                }
+                for (value, color) in [(low, p.red), (high, p.amber)] {
+                    w.paint_quad(fill(rect(0., y(value), width, 1.), color.alpha(0.65)));
+                    if !mini {
+                        text(
+                            w,
+                            cx,
+                            unit.format(value.into()),
+                            width + 5.,
+                            y(value) - 8.,
+                            color,
+                        )
+                    }
+                }
+                let mouse = w.mouse_position();
+                let hover = if bounds.contains(&mouse) && w.is_window_hovered() {
+                    let time = start as f64
+                        + f64::from((mouse.x - origin.x) / px(width)) * (end - start) as f64;
+                    nearest_reading(&data, time, start as f64, end as f64).map(|r| (r, time))
+                } else {
+                    None
+                };
+                for (i, r) in data.iter().enumerate() {
+                    let xx = x(r.measured_at.timestamp());
+                    let yy = y(r.mgdl as f32);
+                    let latest = i + 1 == data.len();
+                    let selected = hover.is_some_and(|(v, _)| v == r);
+                    let radius = if selected || latest {
+                        if mini { 3. } else { 4.5 }
+                    } else if mini {
+                        1.55
+                    } else {
+                        2.6
+                    };
+                    if latest || selected {
+                        w.paint_quad(
+                            fill(
+                                rect(xx - radius * 2., yy - radius * 2., radius * 4., radius * 4.),
+                                colors[i].alpha(0.18),
+                            )
+                            .corner_radii(px(radius * 2.)),
+                        )
+                    }
+                    w.paint_quad(
+                        fill(
+                            rect(xx - radius, yy - radius, radius * 2., radius * 2.),
+                            colors[i],
+                        )
+                        .corner_radii(px(radius)),
+                    );
+                }
+                if let Some((r, time)) = hover {
+                    let xx = x(r.measured_at.timestamp());
+                    w.paint_quad(fill(rect(xx, 0., 1., height), p.accent));
+                    let distance = (time - r.measured_at.timestamp() as f64).abs();
+                    let mut lines = vec![format!(
+                        "{} {}  ·  {}",
+                        r.display(unit),
+                        unit.label(),
+                        r.measured_at.with_timezone(&Local).format("%H:%M")
+                    )];
+                    if distance > GAP_SECONDS as f64 / 2. {
+                        lines.push(format!(
+                            "{} · {} {}",
+                            Text::Nearest.get(),
+                            (distance / 60.).ceil(),
+                            Text::Minute.get()
+                        ))
+                    }
+                    let tw = 156_f32.min(width);
+                    let tx = if xx + tw + 8. > width {
+                        (xx - tw - 8.).max(0.)
+                    } else {
+                        xx + 8.
+                    };
+                    w.paint_quad(
+                        fill(rect(tx, 0., tw, lines.len() as f32 * 16. + 8.), p.ink)
+                            .corner_radii(px(6.)),
+                    );
+                    for (i, line) in lines.into_iter().enumerate() {
+                        text(w, cx, line, tx + 6., 4. + i as f32 * 16., p.panel)
+                    }
+                }
+            },
+        )
+        .size_full();
+        frame
+            .id("history")
+            .on_mouse_move(|_, w, _| w.refresh())
+            .on_hover(|_, w, _| w.refresh())
+            .child(plot)
+            .into_any_element()
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

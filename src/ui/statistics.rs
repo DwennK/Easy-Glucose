@@ -1,21 +1,16 @@
-use crate::ui::{self, theme};
+use super::*;
 use crate::{
-    app::App,
     core::Unit,
-    i18n::Text,
     report::{self, duration, glucose, percent},
-    services::State,
-    statistics::{Report, Summary, Window},
+    statistics::{Report, Summary, Window as Period},
 };
-use chrono::{Duration, Local, NaiveDate, Timelike};
-use eframe::egui::{self, RichText, vec2};
+use chrono::{Duration as Days, Local, NaiveDate, Timelike};
 
 pub(crate) struct View {
     days: i64,
     custom: Option<(NaiveDate, NaiveDate)>,
     cache: Option<(u64, Report)>,
 }
-
 impl Default for View {
     fn default() -> Self {
         Self {
@@ -29,241 +24,29 @@ impl View {
     pub fn invalidate(&mut self) {
         self.cache = None;
     }
-    fn period(&mut self, ui: &mut egui::Ui, today: NaiveDate) -> (NaiveDate, NaiveDate) {
-        let days = Text::Days.get().to_lowercase();
-        ui::segments(
-            ui,
-            &mut self.days,
-            ui::SegmentStyle::Control,
-            &[
-                (1, ui::Segment::Text(Text::Today.get())),
-                (7, ui::Segment::Text(&format!("7 {days}"))),
-                (14, ui::Segment::Text(&format!("14 {days}"))),
-                (30, ui::Segment::Text(&format!("30 {days}"))),
-                (0, ui::Segment::Text(Text::Custom.get())),
-            ],
-        );
+    fn dates(&mut self, today: NaiveDate) -> (NaiveDate, NaiveDate) {
         if self.days != 0 {
-            return (today - Duration::days(self.days - 1), today);
+            return (today - Days::days(self.days - 1), today);
         }
-        let (first, last) = self
-            .custom
-            .get_or_insert((today - Duration::days(6), today));
-        let oldest = today - Duration::days(29);
-        *first = (*first).clamp(oldest, today);
-        *last = (*last).clamp(*first, today);
-        ui.horizontal(|ui| {
-            let date = |ui: &mut egui::Ui, id: &str, value: &mut NaiveDate, min: NaiveDate| {
-                egui::ComboBox::from_id_salt(id)
-                    .width(128.0)
-                    .selected_text(value.format("%d.%m.%Y").to_string())
-                    .show_ui(ui, |ui| {
-                        for i in 0..=(today - min).num_days() {
-                            let day = today - Duration::days(i);
-                            ui.selectable_value(value, day, day.format("%d.%m.%Y").to_string());
-                        }
-                    });
-            };
-            date(ui, "first", first, oldest);
-            ui.label("–");
-            *last = (*last).max(*first);
-            date(ui, "last", last, *first);
-        });
-        (*first, *last)
+        let (start, end) = self.custom.get_or_insert((today - Days::days(6), today));
+        *start = (*start).clamp(today - Days::days(29), today);
+        *end = (*end).clamp(*start, today);
+        (*start, *end)
     }
 }
-
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    let view = &mut app.statistics;
-    let now = Local::now().with_nanosecond(0).unwrap();
-    let (first, last) = view.period(ui, now.date_naive());
-    let windows = Window::dates(first, last, now);
-    let s = &app.snapshot;
-    let readings = &s.readings[..s
-        .readings
-        .partition_point(|r| r.measured_at <= now.to_utc())];
-    let c = &app.config;
-    let unit = c.unit;
-    let demo = s.state == State::Simulation;
-    if view.cache.as_ref().is_none_or(|(generation, r)| {
-        *generation != s.generation || r.windows != windows || (r.low, r.high) != (c.low, c.high)
-    }) {
-        view.cache = Some((s.generation, Report::new(readings, windows, c.low, c.high)));
-    }
-    let report = &view.cache.as_ref().unwrap().1;
-    let current = &report.current;
-    let mut notice = None;
-    ui.horizontal_wrapped(|ui| {
-        ui::muted(ui, windows[0].label());
-        if demo {
-            ui::pill(ui, Text::Demo.get(), theme::ORANGE, false);
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.menu_button(Text::Export.get(), |ui| {
-                for ext in ["PDF", "CSV"] {
-                    if ui.button(ext).clicked() {
-                        ui.close();
-                        notice = report::save(report, readings, unit, demo, ext);
-                    }
-                }
-            });
-        });
-    });
-    let target = format!(
-        "{} – {} {}",
-        unit.format(c.low.into()),
-        unit.format(c.high.into()),
-        unit.label()
-    );
-    ui::group(ui, &format!("{}  ·  {target}", Text::Guides.get()), |ui| {
-        ui.columns(3, |cols| {
-            metric(&mut cols[0], Text::Within.get(), percent(current.share(1)));
-            metric(
-                &mut cols[1],
-                &format!("{} · {}", Text::Mean.get(), unit.label()),
-                glucose(current.mean(), unit),
-            );
-            metric(
-                &mut cols[2],
-                &format!("{} · CV", Text::Variation.get()),
-                percent(current.cv()),
-            );
-        });
-        ui.add_space(5.0);
-        let (rect, _) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 10.0), egui::Sense::hover());
-        let p = ui.painter();
-        p.rect_filled(rect, 4, theme::palette(ui.ctx()).secondary);
-        let colors = [theme::RED, theme::GREEN, theme::ORANGE];
-        let mut x = rect.left();
-        for (i, color) in colors.into_iter().enumerate() {
-            let w = rect.width() * current.share(i).unwrap_or_default() as f32 / 100.0;
-            if w > 0.0 {
-                p.rect_filled(
-                    egui::Rect::from_min_size(egui::pos2(x, rect.top()), vec2(w, 10.0)),
-                    2,
-                    color,
-                );
-            }
-            x += w;
-        }
-        ui.columns(3, |cols| {
-            for (i, label) in [Text::Low, Text::Within, Text::High]
-                .into_iter()
-                .enumerate()
-            {
-                let ui = &mut cols[i];
-                ui.colored_label(
-                    theme::ink(ui.ctx(), colors[i]),
-                    format!("{}  {}", label.get(), percent(current.share(i))),
-                );
-                if current.covered() > 0 {
-                    ui::muted(ui, duration(current.zones[i]));
-                }
-            }
-        });
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(format!(
-                "{}  {}",
-                Text::Coverage.get(),
-                percent(current.coverage())
-            ));
-            ui::muted(
-                ui,
-                format!(
-                    "{} / {}  ·  {} {}",
-                    duration(current.covered()),
-                    duration(current.elapsed),
-                    current.count,
-                    Text::Count.get().to_lowercase()
-                ),
-            );
-        });
-        if current.count == 0 {
-            ui::muted(ui, Text::NoData.get());
-        }
-        ui.small(Text::StatsMethod.get());
-    });
-    ui.add_space(5.0);
-    ui::group(
-        ui,
-        &format!("{}  ·  {}", Text::Previous.get(), windows[1].label()),
-        |ui| {
-            comparison(ui, report, unit);
-        },
-    );
-    ui.add_space(5.0);
-    ui::group(
-        ui,
-        &format!("{}  ·  {}", Text::Profile.get(), unit.label()),
-        |ui| {
-            profile(ui, report, unit);
-        },
-    );
-    ui.add_space(5.0);
-    ui::group(
-        ui,
-        &format!("{}  ·  {}", Text::Calendar.get(), Text::Within.get()),
-        |ui| {
-            calendar(ui, report, unit);
-        },
-    );
-    ui::muted(
-        ui,
-        format!(
-            "{} · {} {}   ·   {}",
-            Text::Retention.get(),
-            if demo { 30 } else { c.history_days },
-            Text::Days.get().to_lowercase(),
-            Text::SecondaryUse.get()
-        ),
-    );
-    if let Some(message) = notice {
-        app.report(message);
+struct Tip(String, Palette);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .rounded_md()
+            .shadow_md()
+            .p_2()
+            .bg(self.1.ink)
+            .text_color(self.1.panel)
+            .text_size(px(12.))
+            .child(self.0.clone())
     }
 }
-
-fn metric(ui: &mut egui::Ui, label: &str, value: String) {
-    ui.label(RichText::new(value).size(25.0).strong());
-    ui::muted(ui, label);
-}
-
-fn comparison(ui: &mut egui::Ui, report: &Report, unit: Unit) {
-    let sums = [&report.current, &report.previous, &report.night];
-    let row = |ui: &mut egui::Ui, label: &str, values: [String; 3]| {
-        ui.columns(4, |cols| {
-            ui::muted(&mut cols[0], label);
-            for (ui, value) in cols[1..].iter_mut().zip(values) {
-                ui.label(value);
-            }
-        });
-    };
-    row(
-        ui,
-        unit.label(),
-        [
-            Text::Selection.get().into(),
-            Text::Previous.get().into(),
-            format!("{} 00–06", Text::Night.get()),
-        ],
-    );
-    ui.separator();
-    row(ui, Text::Mean.get(), sums.map(|s| glucose(s.mean(), unit)));
-    row(ui, "CV", sums.map(|s| percent(s.cv())));
-    for (i, label) in [Text::Low, Text::Within, Text::High]
-        .into_iter()
-        .enumerate()
-    {
-        row(ui, label.get(), sums.map(|s| percent(s.share(i))));
-    }
-    row(
-        ui,
-        Text::Coverage.get(),
-        sums.map(|s| percent(s.coverage())),
-    );
-}
-
 fn detail(s: &Summary, unit: Unit) -> String {
     format!(
         "{} · {} {}\n{}  {}\n{}  {}\n{}  {}",
@@ -278,69 +61,298 @@ fn detail(s: &Summary, unit: Unit) -> String {
         s.count
     )
 }
-
-fn profile(ui: &mut egui::Ui, r: &Report, unit: Unit) {
-    use egui_plot::{HLine, Plot, Points};
-    let label = move |m: egui_plot::GridMark, _: &std::ops::RangeInclusive<f64>| {
-        format!("{:02}:00", m.value as i32)
-    };
-    Plot::new("hourly")
-        .height(148.0)
-        .allow_zoom(false)
-        .allow_scroll(false)
-        .allow_drag(false)
-        .allow_boxed_zoom(false)
-        .show_grid([false, true])
-        .show_x(true)
-        .show_y(false)
-        .include_x(0.0)
-        .include_x(24.0)
-        .include_y(unit.convert(f64::from(r.low) - 10.0))
-        .include_y(unit.convert(f64::from(r.high) + 10.0))
-        .x_grid_spacer(egui_plot::uniform_grid_spacer(|_| [4.0, 8.0, 24.0]))
-        .x_axis_formatter(label)
-        .label_formatter(|_, point| {
-            let h = (point.x.floor() as usize).min(23);
-            format!("{h:02}:00 – {:02}:00\n{}", h + 1, detail(&r.hours[h], unit))
-        })
-        .show(ui, |plot| {
-            for (bound, color) in [(r.low, theme::RED), (r.high, theme::ORANGE)] {
-                plot.hline(
-                    HLine::new("", unit.convert(bound.into()))
-                        .color(color)
-                        .allow_hover(false),
+impl Ui {
+    pub(super) fn stats(&self, m: &mut Model) -> Div {
+        let p = self.p;
+        let now = Local::now().with_nanosecond(0).unwrap();
+        let today = now.date_naive();
+        let view = &mut m.statistics;
+        let (first, last) = view.dates(today);
+        let mut periods = row().flex_wrap();
+        for n in [1, 7, 14, 30, 0] {
+            let title = match n {
+                1 => Text::Today.get().into(),
+                0 => Text::Custom.get().into(),
+                _ => format!("{} {}", n, Text::Days.get().to_lowercase()),
+            };
+            periods =
+                periods.child(self.button(title, n == view.days, move |a| a.statistics.days = n));
+        }
+        let mut header = self.card().child(periods);
+        if view.days == 0 {
+            let mut dates = row().flex_wrap();
+            for start in [true, false] {
+                let value = if start { first } else { last };
+                let adjust = move |a: &mut Model, dir| {
+                    let d = (value + Days::days(dir)).clamp(today - Days::days(29), today);
+                    a.statistics.custom = Some(if start {
+                        (d, last.max(d))
+                    } else {
+                        (first, d.max(first))
+                    })
+                };
+                dates = dates
+                    .child(
+                        self.button("‹", false, move |a| adjust(a, -1))
+                            .aria_label(format!(
+                                "{} −1 {}",
+                                value.format("%d.%m"),
+                                Text::Days.get()
+                            )),
+                    )
+                    .child(value.format("%d.%m.%Y").to_string())
+                    .child(
+                        self.button("›", false, move |a| adjust(a, 1))
+                            .aria_label(format!(
+                                "{} +1 {}",
+                                value.format("%d.%m"),
+                                Text::Days.get()
+                            )),
+                    );
+            }
+            header = header.child(dates)
+        }
+        let windows = Period::dates(first, last, now);
+        let s = &m.snapshot;
+        let n = s
+            .readings
+            .partition_point(|r| r.measured_at <= now.to_utc());
+        let c = &m.config;
+        let u = c.unit;
+        let demo = s.state == State::Simulation;
+        if view.cache.as_ref().is_none_or(|(g, r)| {
+            *g != s.generation || r.windows != windows || (r.low, r.high) != (c.low, c.high)
+        }) {
+            view.cache = Some((
+                s.generation,
+                Report::new(&s.readings[..n], windows, c.low, c.high),
+            ));
+        }
+        let r = &view.cache.as_ref().unwrap().1;
+        let cur = &r.current;
+        let mut exports = row()
+            .flex_wrap()
+            .child(self.hint(windows[0].label()))
+            .when(demo, |s| s.child(self.badge(Text::Demo.get(), p.amber)))
+            .child(div().flex_1())
+            .child(self.hint(Text::Export.get()));
+        for ext in ["PDF", "CSV"] {
+            exports = exports.child(self.button(ext, false, move |a| {
+                if let Some((generation, report)) = &a.statistics.cache
+                    && *generation == a.snapshot.generation
+                    && report.windows == windows
+                    && let Some(msg) = report::save(
+                        report,
+                        &a.snapshot.readings[..n.min(a.snapshot.readings.len())],
+                        u,
+                        demo,
+                        ext,
+                    )
+                {
+                    a.report(msg)
+                }
+            }));
+        }
+        let mut out = col().gap_3().child(header.child(exports));
+        let mut metrics = row();
+        for (label, value) in [
+            (Text::Within, percent(cur.share(1))),
+            (Text::Mean, glucose(cur.mean(), u)),
+            (Text::Variation, percent(cur.cv())),
+        ] {
+            metrics = metrics.child(
+                col()
+                    .gap_0()
+                    .flex_1()
+                    .child(self.hint(label.get()))
+                    .child(heading(value).text_size(px(24.))),
+            );
+        }
+        let mut bar = row()
+            .gap_0()
+            .w_full()
+            .rounded_full()
+            .overflow_hidden()
+            .h(px(9.))
+            .bg(p.soft);
+        let mut shares = row();
+        for (i, (name, color)) in [
+            (Text::Low, p.red),
+            (Text::Within, p.green),
+            (Text::High, p.amber),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(v) = cur.share(i) {
+                bar = bar.child(div().h_full().bg(color).w(relative(v as f32 / 100.)))
+            }
+            shares = shares.child(
+                col()
+                    .flex_1()
+                    .gap_0()
+                    .child(self.badge(format!("{}  {}", name.get(), percent(cur.share(i))), color))
+                    .when(cur.covered() > 0, |s| {
+                        s.child(self.hint(duration(cur.zones[i])))
+                    }),
+            );
+        }
+        out = out.child(
+            self.card()
+                .child(heading(format!(
+                    "{} · {} – {} {}",
+                    Text::Guides.get(),
+                    u.format(c.low.into()),
+                    u.format(c.high.into()),
+                    u.label()
+                )))
+                .child(metrics)
+                .child(bar)
+                .child(shares)
+                .child(format!(
+                    "{}  {}   ·   {} / {}   ·   {} {}",
+                    Text::Coverage.get(),
+                    percent(cur.coverage()),
+                    duration(cur.covered()),
+                    duration(cur.elapsed),
+                    cur.count,
+                    Text::Count.get()
+                ))
+                .when(cur.count == 0, |s| s.child(self.hint(Text::NoData.get())))
+                .child(self.hint(Text::StatsMethod.get())),
+        );
+        let sums = [cur, &r.previous, &r.night];
+        let cells = |name: &str, values: [String; 3]| {
+            row()
+                .child(self.hint(name).flex_1())
+                .children(values.map(|s| div().flex_1().child(s)))
+        };
+        let mut cmp = self
+            .card()
+            .child(heading(format!(
+                "{} · {}",
+                Text::Previous.get(),
+                windows[1].label()
+            )))
+            .child(cells(
+                u.label(),
+                [
+                    Text::Selection.get().into(),
+                    Text::Previous.get().into(),
+                    format!("{} 00–06", Text::Night.get()),
+                ],
+            ))
+            .child(cells(Text::Mean.get(), sums.map(|s| glucose(s.mean(), u))))
+            .child(cells("CV", sums.map(|s| percent(s.cv()))));
+        for (i, t) in [Text::Low, Text::Within, Text::High]
+            .into_iter()
+            .enumerate()
+        {
+            cmp = cmp.child(cells(t.get(), sums.map(|s| percent(s.share(i)))))
+        }
+        out = out.child(cmp.child(cells(
+            Text::Coverage.get(),
+            sums.map(|s| percent(s.coverage())),
+        )));
+        let max = r
+            .hours
+            .iter()
+            .filter_map(Summary::mean)
+            .fold(f64::from(c.high), f64::max)
+            + 15.;
+        let mut graph = row().gap_0().relative().h(px(120.));
+        for (bound, color) in [(c.low, p.red), (c.high, p.amber)] {
+            graph = graph.child(
+                div()
+                    .absolute()
+                    .w_full()
+                    .h(px(1.))
+                    .bottom(relative((bound as f64 / max) as f32))
+                    .bg(color),
+            );
+        }
+        for (h, s) in r.hours.iter().enumerate() {
+            let msg = format!("{h:02}:00 – {:02}:00\n{}", h + 1, detail(s, u));
+            graph = graph.child(
+                div()
+                    .id(("hour", h))
+                    .flex_1()
+                    .relative()
+                    .h_full()
+                    .hover(|s| s.bg(p.soft.alpha(0.5)))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(msg.clone(), p)).into())
+                    .when_some(s.mean(), |d, v| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left(relative(0.35))
+                                .bottom(relative((v / max) as f32))
+                                .rounded_full()
+                                .size(px(7.))
+                                .bg(p.accent),
+                        )
+                    }),
+            );
+        }
+        out =
+            out.child(
+                self.card()
+                    .child(heading(format!("{} · {}", Text::Profile.get(), u.label())))
+                    .child(graph)
+                    .child(row().justify_between().children(
+                        [0, 4, 8, 12, 16, 20, 24].map(|h| self.hint(format!("{h:02}:00"))),
+                    )),
+            );
+        let mut cal = self.card().child(heading(format!(
+            "{} · {}",
+            Text::Calendar.get(),
+            Text::Within.get()
+        )));
+        for (week, days) in r.days.chunks(7).enumerate() {
+            let mut line = row().gap_1();
+            for (i, (date, s)) in days.iter().enumerate() {
+                let msg = detail(s, u);
+                line = line.child(
+                    col()
+                        .gap_0()
+                        .items_center()
+                        .py_2()
+                        .rounded_md()
+                        .w(relative(0.136))
+                        .id(("day", week * 7 + i))
+                        .bg(s
+                            .share(1)
+                            .map_or(p.soft, |v| p.green.alpha(0.05 + v as f32 * 0.003)))
+                        .child(self.hint(date.format("%d.%m").to_string()))
+                        .child(percent(s.share(1)))
+                        .tooltip(move |_, cx| cx.new(|_| Tip(msg.clone(), p)).into()),
                 );
             }
-            for (h, s) in r.hours.iter().enumerate() {
-                if let Some(mean) = s.mean() {
-                    plot.points(
-                        Points::new(h.to_string(), vec![[h as f64 + 0.5, unit.convert(mean)]])
-                            .radius(4.0)
-                            .color(theme::ink(plot.ctx(), theme::ACCENT)),
-                    );
-                }
-            }
-        });
+            cal = cal.child(line)
+        }
+        out.child(cal).child(self.hint(format!(
+            "{} · {} {}   ·   {}",
+            Text::Retention.get(),
+            if demo { 30 } else { c.history_days },
+            Text::Days.get(),
+            Text::SecondaryUse.get()
+        )))
+    }
 }
 
-fn calendar(ui: &mut egui::Ui, r: &Report, unit: Unit) {
-    let p = theme::palette(ui.ctx());
-    for week in r.days.chunks(7) {
-        ui.columns(7, |cols| {
-            for (ui, (d, s)) in cols.iter_mut().zip(week) {
-                let fill = s.share(1).map_or(p.secondary, |v| {
-                    theme::GREEN.gamma_multiply(0.08 + v as f32 * 0.0045)
-                });
-                let button = egui::Button::new(
-                    RichText::new(format!("{}\n{}", d.format("%d.%m"), percent(s.share(1))))
-                        .size(12.0),
-                )
-                .fill(fill)
-                .stroke(egui::Stroke::NONE)
-                .sense(egui::Sense::hover());
-                ui.add_sized([ui.available_width(), 44.0], button)
-                    .on_hover_text(detail(s, unit));
-            }
-        });
+#[cfg(test)]
+mod tests {
+    use super::{Days, NaiveDate, View};
+    #[test]
+    fn a_custom_period_stays_within_the_last_thirty_local_dates() {
+        let day = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let mut view = View {
+            days: 0,
+            custom: Some((day - Days::days(50), day + Days::days(4))),
+            ..Default::default()
+        };
+        assert_eq!(view.dates(day), (day - Days::days(29), day));
+        view.days = 1;
+        assert_eq!(view.dates(day), (day, day));
     }
 }
