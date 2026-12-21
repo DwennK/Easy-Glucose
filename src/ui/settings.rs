@@ -331,6 +331,14 @@ impl Ui {
         } else {
             appearance
         };
+        #[cfg(target_os = "macos")]
+        let appearance = if c.show_notch || crate::platform::widget::camera_cutout().is_some() {
+            appearance.child(self.switch(Text::ShowNotch, c.show_notch, |a| {
+                a.config.show_notch = !a.config.show_notch
+            }))
+        } else {
+            appearance
+        };
         let mut widget = self
             .group(Text::Widget)
             .child(self.switch(Text::ShowWidget, c.widget_open, |a| {

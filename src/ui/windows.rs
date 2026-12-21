@@ -7,6 +7,8 @@ pub(super) enum Surface {
     Main,
     Widget,
     Preview,
+    #[cfg(target_os = "macos")]
+    Notch,
     #[cfg(windows)]
     Clock,
 }
@@ -15,6 +17,8 @@ impl Surface {
         match self {
             Self::Main => native::DASHBOARD_TITLE,
             Self::Widget => native::WIDGET_TITLE,
+            #[cfg(target_os = "macos")]
+            Self::Notch => native::NOTCH_TITLE,
             Self::Preview => native::PREVIEW_TITLE,
             #[cfg(windows)]
             Self::Clock => "Easy Glucose · Clock",
@@ -23,6 +27,11 @@ impl Surface {
     fn close(self, m: &mut Model) {
         match self {
             Self::Main => m.close_dashboard(false),
+            #[cfg(target_os = "macos")]
+            Self::Notch => {
+                m.config.show_notch = false;
+                m.mark_config();
+            }
             Self::Preview => m.popover.close(Instant::now()),
             Self::Widget => {
                 m.config.widget_open = false;
@@ -245,6 +254,10 @@ fn requested(m: &mut Model) -> (Duration, Vec<Spec>) {
     if let Some(rect) = clock::placement(m, &mut delay) {
         wanted.push(Spec::floating(Surface::Clock, rect))
     }
+    #[cfg(target_os = "macos")]
+    if let Some(rect) = notch::placement(m, &mut delay) {
+        wanted.push(Spec::floating(Surface::Notch, rect));
+    }
     if m.popover.open {
         wanted.push(Spec::floating(
             Surface::Preview,
@@ -287,6 +300,8 @@ pub fn run(
                 let mut next_age = Instant::now();
                 let mut hidden = false;
                 let mut monitor = None;
+                #[cfg(target_os = "macos")]
+                let mut notch_monitor = None;
                 let mut hover_mode = None;
                 let wake = model.borrow().ctx.clone();
                 loop {
@@ -310,6 +325,10 @@ pub fn run(
                             .any(|s| s.surface == win.surface && s.top == win.top)
                         {
                             return true;
+                        }
+                        #[cfg(target_os = "macos")]
+                        if win.surface == Surface::Notch {
+                            notch_monitor = None;
                         }
                         if win.surface == Surface::Widget {
                             monitor = None;
@@ -358,6 +377,25 @@ pub fn run(
                         let visible = h
                             .update(cx, |_, w, _| w.visibility().is_visible())
                             .unwrap_or(false);
+                        #[cfg(target_os = "macos")]
+                        if surface == Surface::Notch {
+                            let placement = (spec.rect, false, true, false);
+                            let changed = win.placement != Some(placement);
+                            if changed
+                                && native::apply(surface.title(), spec.rect, false, true).is_some()
+                            {
+                                win.placement = Some(placement);
+                            }
+                            if notch_monitor.is_none() {
+                                notch_monitor =
+                                    native::HoverMonitor::attach(native::NOTCH_TITLE, &wake);
+                            }
+                            let repaint = model.borrow_mut().notch.take_repaint();
+                            if changed || repaint || (visible && (content || age_due)) {
+                                let _ = h.update(cx, |_, w, _| w.refresh());
+                            }
+                            continue;
+                        }
                         if surface == Surface::Main {
                             let (hide, focus) = {
                                 let mut m = model.borrow_mut();

@@ -1,4 +1,5 @@
 {
+  "ShowNotch": "Show glucose around the camera notch",
   "ShareWidgetKit": "Share the latest reading with WidgetKit",
   "BatterySaver": "Reduce effects on battery",
   "Provider": "Provider",

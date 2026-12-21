@@ -233,7 +233,7 @@ impl Ui {
             })
             .when(unit, |s| s.child(self.hint(m.config.unit.label())))
     }
-    fn summary(&self, m: &Model, small: bool) -> Div {
+    pub(super) fn summary(&self, m: &Model, small: bool) -> Div {
         let mut box_ = col().gap_1();
         if let Some(r) = m.snapshot.readings.last() {
             let mut values = row().flex_wrap().justify_between().child(self.value(

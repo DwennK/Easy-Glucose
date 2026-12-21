@@ -70,6 +70,18 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
         .iter()
         .find(|window| window.title().to_string() == title)?;
     let top = NSScreen::screens(mtm).firstObject()?.frame().size.height;
+    if title == NOTCH_TITLE
+        && window
+            .styleMask()
+            .contains(objc2_app_kit::NSWindowStyleMask::Titled)
+    {
+        // Even with titlebar: None GPUI creates a titled full-size content panel.
+        // AppKit constrains titled windows below the menu bar, hiding the cutout.
+        window.setStyleMask(objc2_app_kit::NSWindowStyleMask::NonactivatingPanel);
+        window.setTitle(&NSString::from_str(NOTCH_TITLE));
+        window.setLevel(objc2_app_kit::NSStatusWindowLevel);
+        window.setHasShadow(false);
+    }
     let mut frame = window.frame();
     frame.origin.x = rect.left().round() as f64;
     frame.origin.y = top - rect.bottom().round() as f64;
@@ -77,6 +89,9 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
     frame.size.height = rect.height().round() as f64;
     if frame != window.frame() {
         window.setFrame_display(frame, false);
+    }
+    if title == NOTCH_TITLE {
+        return Some(());
     }
     let preview = title == super::PREVIEW_TITLE;
     if window.hasShadow() != preview {
@@ -236,12 +251,12 @@ impl HoverMonitor {
         if slot.is_some() {
             return true;
         }
-        let Some(mtm) = MainThreadMarker::new() else {
-            return false;
-        };
-        let Some(view) = with_window(super::WIDGET_TITLE, |w| w.contentView()).flatten() else {
-            return false;
-        };
+        *slot = Self::attach(super::WIDGET_TITLE, wake);
+        slot.is_some()
+    }
+    pub fn attach(title: &str, wake: &Wake) -> Option<Self> {
+        let mtm = MainThreadMarker::new()?;
+        let view = with_window(title, |w| w.contentView()).flatten()?;
         let this = EasyGlucoseHover::alloc(mtm).set_ivars(wake.clone());
         // NSObject's init, called once on the AppKit thread.
         let owner: Retained<EasyGlucoseHover> = unsafe { msg_send![super(this), init] };
@@ -258,16 +273,44 @@ impl HoverMonitor {
             )
         };
         view.addTrackingArea(&area);
-        *slot = Some(Self {
+        Some(Self {
             view,
             area,
             _owner: owner,
-        });
-        true
+        })
     }
 }
 impl Drop for HoverMonitor {
     fn drop(&mut self) {
         self.view.removeTrackingArea(&self.area);
     }
+}
+
+// Coordinates in GPUI screen points, relative to the top of the primary display.
+// An external display (or mirrored mode) may have no reserved camera area.
+pub const NOTCH_TITLE: &str = "Easy Glucose · Notch";
+
+pub fn camera_cutout() -> Option<Rect> {
+    let screens = NSScreen::screens(MainThreadMarker::new()?);
+    let top = screens.firstObject()?.frame().size.height;
+    screens.iter().find_map(|screen| {
+        let depth = screen.safeAreaInsets().top;
+        if depth <= 0.0 {
+            return None;
+        }
+        let left = screen.auxiliaryTopLeftArea();
+        let right = screen.auxiliaryTopRightArea();
+        let x = left.origin.x + left.size.width;
+        let y = top - screen.frame().origin.y - screen.frame().size.height;
+        (right.origin.x > x && left.size.width > 0.0 && right.size.width > 0.0).then(|| {
+            Rect::from_min_max(
+                pos2(x as f32, y as f32),
+                pos2(right.origin.x as f32, (y + depth) as f32),
+            )
+        })
+    })
+}
+
+pub fn reduce_motion() -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }

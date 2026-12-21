@@ -90,6 +90,8 @@ pub struct App {
     pub(crate) quit: bool,
     pub(crate) hidden: bool,
     pub(crate) focus_requested: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) notch: ui::notch::Notch,
     pub(crate) widget: ui::widget::Widget,
     #[cfg(windows)]
     pub(crate) clock_drag: Option<(emath::Vec2, emath::Pos2)>,
@@ -161,6 +163,8 @@ impl App {
             quit: false,
             hidden: false,
             focus_requested: false,
+            #[cfg(target_os = "macos")]
+            notch: Default::default(),
             widget: Default::default(),
             #[cfg(windows)]
             clock_drag: None,
@@ -358,6 +362,10 @@ impl App {
         while let Ok(event) = self.service.events.try_recv() {
             match event {
                 Event::Alert(generation, kinds) if generation == self.generation => {
+                    #[cfg(target_os = "macos")]
+                    if self.config.show_notch {
+                        self.notch.alert(Instant::now());
+                    }
                     self.active_alerts = Some((generation, kinds))
                 }
                 Event::Notice(e) => self.notice = Some(e),

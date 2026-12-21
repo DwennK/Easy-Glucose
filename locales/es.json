@@ -1,4 +1,5 @@
 {
+  "ShowNotch": "Mostrar la glucosa junto a la cámara",
   "ShareWidgetKit": "Compartir la última lectura con WidgetKit",
   "BatterySaver": "Reducir efectos al usar batería",
   "Provider": "Proveedor",

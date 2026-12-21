@@ -2,6 +2,8 @@
 mod clock;
 pub mod dashboard;
 mod input;
+#[cfg(target_os = "macos")]
+pub(crate) mod notch;
 pub mod popover;
 mod settings;
 pub(crate) mod statistics;
@@ -55,10 +57,18 @@ impl Render for Root {
                 start.elapsed().as_secs_f64() * 1000.
             );
         }
+        #[cfg(target_os = "macos")]
+        let theme = if self.surface == Surface::Notch {
+            crate::storage::Theme::Dark
+        } else {
+            m.config.theme
+        };
+        #[cfg(windows)]
+        let theme = m.config.theme;
         let ui = Ui {
             focus: self.focus.clone(),
             model: self.model.clone(),
-            p: Palette::new(m.config.theme, w.appearance()),
+            p: Palette::new(theme, w.appearance()),
             counter: Cell::new(0),
             edit: self.edit.clone(),
         };
@@ -71,6 +81,8 @@ impl Render for Root {
                     cx,
                 )
                 .into_any_element(),
+            #[cfg(target_os = "macos")]
+            Surface::Notch => ui.notch(&m, w).into_any_element(),
             Surface::Preview => ui.preview(&m).into_any_element(),
             Surface::Widget => ui.widget(&m).into_any_element(),
             #[cfg(windows)]
@@ -131,6 +143,8 @@ impl Root {
             }
         } else if k.key == "escape" {
             match self.surface {
+                #[cfg(target_os = "macos")]
+                Surface::Notch => a.notch.dismiss(),
                 Surface::Preview => a.popover.close(Instant::now()),
                 Surface::Widget => {
                     a.config.widget_open = false;

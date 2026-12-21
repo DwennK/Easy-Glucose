@@ -48,6 +48,8 @@ In **Settings → Alerts**, enable the events you want on this computer and choo
 
 **macOS menu bar.** Click the glucose value to open a compact preview. The two buttons beside the close button open the dashboard and settings. Press Esc or click outside the preview to close it.
 
+**MacBook camera notch.** On a display with a camera cutout, turn on **Settings → Display → Show glucose around the camera notch**. The reading and trend sit on either side of the camera. Hover for history, change the period or open the dashboard. A clock replaces the trend for older readings. Enabled alerts briefly expand the panel. This option is off by default and keeps the menu bar item available. The spring animation respects Reduce Motion and the battery setting.
+
 Choose **3, 6, 12, or 24 hours** in any chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and amber dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
 
 The dashboard shows the latest value and trend arrow on the left. On the right, the change compares the last two readings when they are close enough in time. Readings at least ten minutes old are marked as stale, even when the connection is working.

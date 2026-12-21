@@ -15,6 +15,8 @@ pub(super) enum Symbol {
     Sound,
     Source,
     Alerts,
+    #[cfg(target_os = "macos")]
+    Stale,
     Download,
 }
 
@@ -125,6 +127,16 @@ impl Symbol {
                             pen.move_to(at(x, y));
                             pen.curve_to(at(x, 20. - y), at(x + 4., 10.));
                         }
+                    }
+                    #[cfg(target_os = "macos")]
+                    Self::Stale => {
+                        line(&[(10., 5.), (10., 10.), (13., 12.)]);
+                        pen.move_to(at(10., 1.5));
+                        pen.cubic_bezier_to(at(18.5, 10.), at(14.7, 1.5), at(18.5, 5.3));
+                        pen.cubic_bezier_to(at(10., 18.5), at(18.5, 14.7), at(14.7, 18.5));
+                        pen.cubic_bezier_to(at(1.5, 10.), at(5.3, 18.5), at(1.5, 14.7));
+                        pen.cubic_bezier_to(at(10., 1.5), at(1.5, 5.3), at(5.3, 1.5));
+                        pen.close();
                     }
                     Self::Alerts => {
                         line(&[(8., 17.), (9., 18.), (11., 18.), (12., 17.)]);
