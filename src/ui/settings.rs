@@ -317,6 +317,14 @@ impl Ui {
             }))
             .child(self.line(Text::Units, units))
             .child(self.language(m));
+        #[cfg(all(target_os = "macos", feature = "widgetkit"))]
+        let appearance = if crate::platform::widgetkit::available() {
+            appearance.child(self.switch(Text::ShareWidgetKit, c.share_widgetkit, |a| {
+                a.config.share_widgetkit = !a.config.share_widgetkit;
+            }))
+        } else {
+            appearance
+        };
         let mut widget = self
             .group(Text::Widget)
             .child(self.switch(Text::ShowWidget, c.widget_open, |a| {

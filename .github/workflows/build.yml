@@ -33,6 +33,14 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --locked --target ${{ matrix.target }}
+      - name: Verify WidgetKit bridge and timeline
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --locked --features widgetkit --target ${{ matrix.target }} platform::widgetkit
+          cd macos/WidgetKit
+          swiftc -parse-as-library -application-extension -D WIDGET_TEST Shared.swift ReadingWidget.swift Tests.swift -o "$RUNNER_TEMP/widget-tests"
+          "$RUNNER_TEMP/widget-tests"
+          swiftc -parse-as-library -application-extension Shared.swift ReadingWidget.swift -o "$RUNNER_TEMP/ReadingWidget"
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - run: python scripts/licenses.py
       - uses: actions/setup-dotnet@v4

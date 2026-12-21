@@ -12,6 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser()
 p.add_argument('--target', default='')
+p.add_argument('--widgetkit', action='store_true', help='Build a separately signed macOS app with WidgetKit')
 p.add_argument('--archive', action='store_true')
 p.add_argument('--updates', action='store_true', help='Create Velopack distribution files')
 a = p.parse_args()
@@ -22,9 +23,13 @@ version = next(p['version'] for p in metadata['packages'] if p['name'] == 'easy-
 if os.environ.get('GITHUB_REF_TYPE') == 'tag' and os.environ.get('GITHUB_REF_NAME') != f'v{version}':
     raise SystemExit(f'Release tag must match Cargo.toml: expected v{version}')
 
-release = ROOT / 'target' / a.target / 'release'
+release = Path(metadata['target_directory']) / a.target / 'release'
 dist = ROOT / 'dist'
-dist.mkdir(exist_ok=True)
+if a.widgetkit:
+    if sys.platform != 'darwin' or 'windows' in a.target or a.updates:
+        raise SystemExit('WidgetKit needs signed standalone macOS packaging. Velopack re-signs ad hoc.')
+    dist = dist / 'WidgetKit'
+dist.mkdir(exist_ok=True, parents=True)
 windows = 'windows' in a.target or sys.platform == 'win32'
 if windows:
     bundle = dist / 'Easy-Glucose-Windows'
@@ -55,7 +60,10 @@ shutil.copytree(ROOT/'docs', (bundle if windows else bundle/'Contents'/'Resource
 licenses = ROOT / 'dist' / 'dependency-licenses'
 if licenses.exists():
     shutil.copytree(licenses, (bundle if windows else bundle/'Contents'/'Resources')/'licenses', dirs_exist_ok=True)
-if not windows:
+if a.widgetkit:
+    import widgetkit
+    widgetkit.build(bundle, a.target, version)
+elif not windows:
     subprocess.run(['codesign','--force','--deep','--sign','-',str(bundle)],check=True)
 if a.updates:
     channels = {

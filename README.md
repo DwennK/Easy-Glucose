@@ -63,8 +63,19 @@ Open **Settings → Display**. The app remembers your widget layout. The Windows
 - **Minimal mode** shows just the value and trend arrow. Demo and stale readings remain labeled. A stale reading hides the trend arrow and change.
 - **Background opacity** adjusts the surface without fading the text. Set it to 0% and turn off blur for a completely clear background. Enabling blur on an opaque background starts at 55%. Native blur depends on macOS or Windows 11 backdrop support and system transparency settings. Without it the background keeps its selected opacity.
 - **Expand on hover** temporarily reveals the full chart and details. Moving away restores your layout. In full mode, choose the toolbar, trend, unit, measurement time, age, change and chart under **Widget contents**.
-- **Click through widget** sends clicks to the window underneath. With **Expand on hover** also enabled, checking the pointer position no longer redraws all open windows. To move the widget again, turn it off in Display settings or right-click the menu bar or system tray icon and uncheck it.
+- **Click through widget** sends clicks to the window underneath. With **Expand on hover** also enabled, native mouse events trigger layout only when the pointer crosses the widget edge. A timer is used if event registration fails. To move the widget again, turn it off in Display settings or right-click the menu bar or system tray icon and uncheck it.
 - Drag near a work area edge to snap into place. With multiple displays, choose a display to restore its saved size and position, or drag to a new location. A missing display temporarily falls back to the primary one.
+- **Reduce effects on battery** is on by default. Battery power temporarily disables backdrop blur and chart halos and limits drag updates to about 30 per second. Plugging in restores your preferences. Source polling and alerts keep their normal schedules.
+
+The dashboard, preview and floating widget share cached chart geometry. Windows reported as hidden by the OS skip scheduled repaints and redraw when shown again. macOS also detects fully covered windows.
+
+## macOS desktop and Notification Center
+
+The [signed WidgetKit build](#building-with-widgetkit) includes a small native widget. Open **Settings → Display → Share the latest reading with WidgetKit**, then add **Easy Glucose** from the macOS widget gallery. Sharing is off by default. Adding widgets to the desktop requires macOS 14 or later.
+
+Only the latest formatted reading, trend, unit, measurement and expiry times, and display labels are shared in the local App Group. Disabling sharing, disconnecting or clearing the history removes the snapshot. Isolated profiles using `EASY_GLUCOSE_DATA_DIR` cannot publish to the group.
+
+Check the measurement time. [macOS controls widget refreshes](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/) and may show an earlier snapshot even after a change. The timeline schedules the value and trend to disappear ten minutes after measurement. Use the app for the most recent sync and keep it running to receive updates.
 
 ## Statistics and exports
 
@@ -107,6 +118,16 @@ python3 scripts/package.py
 ```
 
 On macOS, open `dist/Easy Glucose.app`. On Windows, run the two packaging scripts with `python`, then open `dist/Easy-Glucose-Windows/Easy Glucose.exe`. [Build and distribution guide (in French)](docs/distribution.md)
+
+### Building with WidgetKit
+
+The host and extension must be signed by the same Apple team for [App Group access](https://developer.apple.com/documentation/xcode/accessing-app-group-containers). This produces a separate standalone bundle in `dist/WidgetKit/Easy Glucose.app`. The ad hoc Velopack downloads do not include the extension. If multiple Apple Development certificates are available, set `EG_SIGN_IDENTITY` to the desired identity name or SHA-1 fingerprint.
+
+```sh
+cargo build --release --locked --features widgetkit
+python3 scripts/licenses.py
+python3 scripts/package.py --widgetkit
+```
 
 ## Code layout
 

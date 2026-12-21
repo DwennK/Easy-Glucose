@@ -56,6 +56,8 @@ pub enum Page {
 pub struct App {
     pub diagnostics_start: Option<Instant>,
     pub ctx: Wake,
+    #[cfg(all(target_os = "macos", feature = "widgetkit"))]
+    widgetkit: crate::platform::widgetkit::Publisher,
     on_battery: bool,
     next_power_check: Instant,
     pub config: Config,
@@ -120,6 +122,8 @@ impl App {
         let provider = config.provider;
         let mut app = Self {
             diagnostics_start: None,
+            #[cfg(all(target_os = "macos", feature = "widgetkit"))]
+            widgetkit: Default::default(),
             on_battery: false,
             next_power_check: Instant::now(),
             ctx,
@@ -413,6 +417,10 @@ impl App {
                     self.quit = true;
                 }
             }
+        }
+        #[cfg(all(target_os = "macos", feature = "widgetkit"))]
+        if self.widgetkit.sync(&self.config, &self.snapshot).is_err() {
+            self.report(Text::SyncFile);
         }
         if let Some(changed) = self.dirty {
             let remaining = Duration::from_millis(500).saturating_sub(changed.elapsed());

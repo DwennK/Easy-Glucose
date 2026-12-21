@@ -43,3 +43,6 @@ pub(super) fn own_window(title: &str) -> Option<windows_sys::Win32::Foundation::
 }
 
 pub(crate) mod widget;
+
+#[cfg(all(target_os = "macos", feature = "widgetkit"))]
+pub(crate) mod widgetkit;

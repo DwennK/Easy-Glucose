@@ -1,5 +1,10 @@
 fn main() {
     compile_catalogs();
+    if std::env::var_os("CARGO_FEATURE_WIDGETKIT").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos"
+    {
+        build_widget_bridge();
+    }
     println!("cargo:rerun-if-changed=assets/icon.ico");
     #[cfg(windows)]
     {
@@ -54,4 +59,49 @@ fn compile_catalogs() {
         out,
     )
     .unwrap();
+}
+
+// Only signed WidgetKit builds link Swift. Keep plain Cargo and ad-hoc
+// installations independent of the extension and of App Group entitlements.
+fn build_widget_bridge() {
+    use std::{env, path::PathBuf, process::Command};
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let arch = env::var("CARGO_CFG_TARGET_ARCH")
+        .unwrap()
+        .replace("aarch64", "arm64");
+    let target = format!("{arch}-apple-macosx12.0");
+    let swift = || {
+        let mut cmd = Command::new("xcrun");
+        cmd.args(["swiftc", "-target", &target]);
+        cmd
+    };
+    for file in ["Shared.swift", "Host.swift"] {
+        println!("cargo:rerun-if-changed=macos/WidgetKit/{file}");
+    }
+    let info = swift().arg("-print-target-info").output().unwrap();
+    let info: serde_json::Value = serde_json::from_slice(&info.stdout).unwrap();
+    for dir in info["paths"]["runtimeLibraryPaths"].as_array().unwrap() {
+        println!("cargo:rustc-link-search=native={}", dir.as_str().unwrap());
+    }
+    let status = swift()
+        .args([
+            "-O",
+            "-parse-as-library",
+            "-emit-library",
+            "-static",
+            "-module-name",
+            "GlucoseBridge",
+            "macos/WidgetKit/Shared.swift",
+            "macos/WidgetKit/Host.swift",
+            "-module-cache-path",
+        ])
+        .arg(out.join("swift-cache"))
+        .arg("-o")
+        .arg(out.join("libGlucoseBridge.a"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "WidgetKit bridge compilation failed");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=GlucoseBridge");
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }

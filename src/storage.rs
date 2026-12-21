@@ -120,6 +120,7 @@ pub struct Config {
     pub widget_open: bool,
     pub clock_widget: bool,
     pub clock_widget_position: Option<[f32; 2]>,
+    pub share_widgetkit: bool,
     pub battery_saver: bool,
     pub always_on_top: bool,
     pub start_minimized: bool,
@@ -148,6 +149,7 @@ impl Default for Config {
             widget_open: false,
             clock_widget: false,
             clock_widget_position: None,
+            share_widgetkit: false,
             battery_saver: true,
             always_on_top: true,
             start_minimized: false,
@@ -461,9 +463,10 @@ pub fn delete_credentials(provider: Provider) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
-    fn battery_mode_preserves_preferences() {
+    fn battery_mode_preserves_preferences_and_existing_profiles_do_not_share_data() {
         let mut c: Config =
             serde_json::from_str(r#"{"widget":{"blur":true,"opacity":55}}"#).unwrap();
+        assert!(!c.share_widgetkit);
         assert!(c.reduce_effects(true));
         assert!(!c.reduce_effects(false));
         assert!(c.widget.blur);
