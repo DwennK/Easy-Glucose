@@ -76,19 +76,20 @@ impl Ui {
         &self,
         m: &Model,
         fields: &Fields,
-        _w: &mut Window,
+        w: &mut Window,
         cx: &mut Context<Root>,
     ) -> Div {
+        let compact = w.viewport_size().width < px(660.);
         if m.page == Page::Onboarding {
             return col()
                 .gap_3()
                 .child(
                     self.card()
-                        .child(heading(Text::Welcome.get()))
+                        .child(heading(Text::Welcome.get()).text_size(px(23.)))
                         .child(self.hint(Text::WelcomeHint.get()))
                         .child(self.language(m)),
                 )
-                .child(self.sources(m, fields, cx))
+                .child(self.sources(m, fields, compact, cx))
                 .child(
                     row()
                         .child(self.button(Text::TryDemo.get(), true, Model::demo))
@@ -101,27 +102,27 @@ impl Ui {
         }
         match m.settings_tab {
             0 => self.display(m),
-            1 => self.sources(m, fields, cx),
-            3 => self.alerts(m),
+            1 => self.sources(m, fields, compact, cx),
+            3 => self.alerts(m, compact),
             _ => self.advanced(m),
         }
     }
-    fn sources(&self, m: &Model, fields: &Fields, cx: &mut Context<Root>) -> Div {
+    fn sources(&self, m: &Model, fields: &Fields, compact: bool, cx: &mut Context<Root>) -> Div {
         let s = &m.snapshot;
         let provider = m.config.provider;
-        let mut providers = row().flex_wrap();
+        let mut providers = self.segments();
         for source in Provider::ALL {
             let fields = fields.clone();
-            providers = providers.child(self.control(
-                source.label(),
-                provider == source,
-                move |a, w, cx| {
+            providers = providers.child(
+                self.segment_control(source.label(), provider == source, move |a, w, cx| {
                     if a.config.provider != source {
                         fields.clear(w, cx);
                         a.select_source(source);
                     }
-                },
-            ));
+                })
+                .when(compact, |s| s.w_full())
+                .flex_grow(1.),
+            );
         }
         let mut form = self
             .group(Text::Sources)
@@ -180,9 +181,9 @@ impl Ui {
             };
             form = form.child(self.hint(hint.get()));
             if provider == Provider::Dexcom {
-                let mut options = row().flex_wrap();
+                let mut options = self.segments();
                 for region in [Region::International, Region::Us, Region::Japan] {
-                    options = options.child(self.button(
+                    options = options.child(self.segment(
                         region.label(),
                         m.config.region == region,
                         move |a| a.config.region = region,
@@ -191,13 +192,13 @@ impl Ui {
                 form = form.child(self.line(Text::Region, options))
             }
             if provider == Provider::Nightscout {
-                let mut options = row().flex_wrap();
+                let mut options = self.segments();
                 for (auth, t) in [
                     (Auth::Token, Text::ReadToken),
                     (Auth::ApiSecret, Text::ApiSecret),
                 ] {
                     let inputs = fields.clone();
-                    options = options.child(self.control(
+                    options = options.child(self.segment_control(
                         t.get(),
                         m.nightscout_auth == auth,
                         move |a, w, cx| {
@@ -215,10 +216,15 @@ impl Ui {
             }
             for (label, field) in [(user, &fields.login), (secret, &fields.password)] {
                 field.update(cx, |f, _| f.label(label.get()));
-                form = form.child(label.get()).child(field.clone());
+                form = form.child(
+                    col()
+                        .gap_1()
+                        .child(self.hint(label.get()))
+                        .child(field.clone()),
+                );
             }
             let inputs = fields.clone();
-            let mut buttons = row().flex_wrap();
+            let mut buttons = row().flex_wrap().justify_end();
             if !matches!(s.state, State::Connecting | State::Syncing) {
                 buttons = buttons.child(
                     self.control(
@@ -274,7 +280,7 @@ impl Ui {
         if !m.languages_open {
             return header;
         }
-        let mut options = row().flex_wrap().child(self.button(
+        let mut options = self.segments().child(self.segment(
             Text::SystemLanguage.get(),
             m.config.language.is_none(),
             |a| {
@@ -285,7 +291,7 @@ impl Ui {
         ));
         for &(code, name) in crate::i18n::LANGUAGES {
             options = options.child(
-                self.button(name, m.config.language.as_deref() == Some(code), move |a| {
+                self.segment(name, m.config.language.as_deref() == Some(code), move |a| {
                     a.config.language = Some(code.into());
                     a.languages_open = false;
                     a.apply_language()
@@ -297,17 +303,17 @@ impl Ui {
     }
     fn display(&self, m: &Model) -> Div {
         let c = &m.config;
-        let mut themes = row().flex_wrap();
+        let mut themes = self.segments();
         for (v, t) in [
             (Theme::Light, Text::Light),
             (Theme::Dark, Text::Dark),
             (Theme::System, Text::Automatic),
         ] {
-            themes = themes.child(self.button(t.get(), v == c.theme, move |a| a.config.theme = v))
+            themes = themes.child(self.segment(t.get(), v == c.theme, move |a| a.config.theme = v))
         }
-        let mut units = row();
+        let mut units = self.segments();
         for u in [Unit::Mmol, Unit::Mgdl] {
-            units = units.child(self.button(u.label(), c.unit == u, move |a| a.config.unit = u))
+            units = units.child(self.segment(u.label(), c.unit == u, move |a| a.config.unit = u))
         }
         let appearance = self
             .group(Text::AppearanceUnits)
@@ -340,11 +346,11 @@ impl Ui {
         if let Some(desktop) = crate::platform::widget::desktop()
             && desktop.screens.len() > 1
         {
-            let mut screens = row().flex_wrap();
+            let mut screens = self.segments();
             let id = &widget::layout::selected(c, &desktop).id;
             for screen in &desktop.screens {
                 let screen = screen.clone();
-                screens = screens.child(self.button(
+                screens = screens.child(self.segment(
                     screen.name.clone(),
                     *id == screen.id,
                     move |a| widget::layout::select(&mut a.config, &screen),
@@ -352,13 +358,13 @@ impl Ui {
             }
             widget = widget.child(self.line(Text::Screen, screens))
         }
-        let mut sizes = row();
+        let mut sizes = self.segments();
         for v in [
             WidgetSize::Compact,
             WidgetSize::Normal,
             WidgetSize::Extended,
         ] {
-            sizes = sizes.child(self.button(v.label(), c.widget_size == v, move |a| {
+            sizes = sizes.child(self.segment(v.label(), c.widget_size == v, move |a| {
                 let c = &mut a.config;
                 c.widget_size = v;
                 if let Some(d) = crate::platform::widget::desktop()
@@ -486,13 +492,13 @@ impl Ui {
                 )
         } else {
             let editor = self.edit.clone();
-            row()
+            self.segments()
                 .child(
-                    self.button("−", false, move |a| set(&mut a.config, value - increment))
+                    self.segment("−", false, move |a| set(&mut a.config, value - increment))
                         .aria_label(format!("{} −", label.get())),
                 )
                 .child(
-                    self.control(display.clone(), false, move |_, w, cx| {
+                    self.segment_control(display.clone(), true, move |_, w, cx| {
                         let input = cx.new(|cx| {
                             let mut f = TextInput::new(cx, false);
                             f.edit(label.get(), number.clone());
@@ -502,10 +508,10 @@ impl Ui {
                         *editor.borrow_mut() = Some((id, input));
                     })
                     .aria_label(format!("{display} · {}", Text::EnterValue.get()))
-                    .bg(self.p.panel),
+                    .min_w(px(78.)),
                 )
                 .child(
-                    self.button("+", false, move |a| set(&mut a.config, value + increment))
+                    self.segment("+", false, move |a| set(&mut a.config, value + increment))
                         .aria_label(format!("{} +", label.get())),
                 )
         };
@@ -614,8 +620,10 @@ impl Ui {
                 )
                 .when(!demo, |s| s.child(self.hint(Text::ReloadHint.get())));
         } else {
-            history = history
-                .child(self.button(Text::DeleteHistory.get(), false, |a| a.confirm_clear = true))
+            history = history.child(
+                self.button(Text::DeleteHistory.get(), false, |a| a.confirm_clear = true)
+                    .text_color(self.p.red),
+            )
         }
         let mut out = col()
             .gap_3()
@@ -660,30 +668,42 @@ impl Ui {
                 ))),
         )
     }
-    fn alerts(&self, m: &Model) -> Div {
+    fn alerts(&self, m: &Model, compact: bool) -> Div {
         let k = m.alert_kind;
         let i = k as usize;
         let c = &m.config;
         let s = &c.alerts;
         let rule = &s.rules[i];
-        let mut kinds = row().flex_wrap();
-        let mut tones = row().flex_wrap();
+        let mut kinds = self.segments();
+        let mut tones = self.segments();
         for t in Kind::ALL {
-            kinds = kinds.child(self.button(t.title().get(), k == t, move |a| a.alert_kind = t));
-            tones = tones.child(self.button(
-                t.sound_label(),
-                rule.tone == t && !rule.use_import,
-                move |a| {
-                    let r = &mut a.config.alerts.rules[i];
-                    r.tone = t;
-                    r.use_import = false
-                },
-            ));
+            kinds = kinds.child(
+                self.segment(t.title().get(), k == t, move |a| a.alert_kind = t)
+                    .when(compact, |s| s.w(relative(0.326)).px(px(4.)))
+                    .flex_grow(1.),
+            );
+            tones = tones.child(
+                self.segment(
+                    t.sound_label(),
+                    rule.tone == t && !rule.use_import,
+                    move |a| {
+                        let r = &mut a.config.alerts.rules[i];
+                        r.tone = t;
+                        r.use_import = false
+                    },
+                )
+                .w(relative(0.326))
+                .min_w(px(125.))
+                .flex_grow(1.),
+            );
         }
         if let Some(file) = &rule.imported {
-            tones = tones.child(self.button(file.label(), rule.use_import, move |a| {
-                a.config.alerts.rules[i].use_import = true
-            }))
+            tones = tones.child(
+                self.segment(file.label(), rule.use_import, move |a| {
+                    a.config.alerts.rules[i].use_import = true
+                })
+                .flex_grow(1.),
+            )
         }
         let mut options = self.group(Text::Alerts).child(kinds).child(self.switch(
             Text::EnableAlert,
@@ -715,9 +735,9 @@ impl Ui {
             )),
             _ => options,
         };
-        let mut levels = row().flex_wrap();
+        let mut levels = self.segments();
         for level in [Intensity::Soft, Intensity::Medium, Intensity::Intense] {
-            levels = levels.child(self.button(
+            levels = levels.child(self.segment(
                 level.title().get(),
                 rule.intensity == level,
                 move |a| a.config.alerts.rules[i].intensity = level,

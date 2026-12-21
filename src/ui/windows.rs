@@ -122,6 +122,14 @@ impl Spec {
     fn options(&self, cx: &gpui::App, hidden: bool) -> WindowOptions {
         if self.surface == Surface::Main {
             return WindowOptions {
+                #[cfg(target_os = "macos")]
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some(native::DASHBOARD_TITLE.into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(17.), px(21.))),
+                }),
+                #[cfg(target_os = "macos")]
+                app_owns_titlebar_drag: true,
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
                     size(px(720.), px(670.)),

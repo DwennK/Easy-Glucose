@@ -34,19 +34,6 @@ impl View {
         (*start, *end)
     }
 }
-struct Tip(String, Palette);
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .rounded_md()
-            .shadow_md()
-            .p_2()
-            .bg(self.1.ink)
-            .text_color(self.1.panel)
-            .text_size(px(12.))
-            .child(self.0.clone())
-    }
-}
 fn detail(s: &Summary, unit: Unit) -> String {
     format!(
         "{} · {} {}\n{}  {}\n{}  {}\n{}  {}",
@@ -68,7 +55,7 @@ impl Ui {
         let today = now.date_naive();
         let view = &mut m.statistics;
         let (first, last) = view.dates(today);
-        let mut periods = row().flex_wrap();
+        let mut periods = self.segments();
         for n in [1, 7, 14, 30, 0] {
             let title = match n {
                 1 => Text::Today.get().into(),
@@ -76,9 +63,9 @@ impl Ui {
                 _ => format!("{} {}", n, Text::Days.get().to_lowercase()),
             };
             periods =
-                periods.child(self.button(title, n == view.days, move |a| a.statistics.days = n));
+                periods.child(self.segment(title, n == view.days, move |a| a.statistics.days = n));
         }
-        let mut header = self.card().child(periods);
+        let mut header = self.card().child(row().justify_center().child(periods));
         if view.days == 0 {
             let mut dates = row().flex_wrap();
             for start in [true, false] {
@@ -154,7 +141,7 @@ impl Ui {
             }));
         }
         let mut out = col().gap_3().child(header.child(exports));
-        let mut metrics = row();
+        let mut metrics = row().py_2();
         for (label, value) in [
             (Text::Within, percent(cur.share(1))),
             (Text::Mean, glucose(cur.mean(), u)),
@@ -165,7 +152,7 @@ impl Ui {
                     .gap_0()
                     .flex_1()
                     .child(self.hint(label.get()))
-                    .child(heading(value).text_size(px(24.))),
+                    .child(heading(value).text_size(px(28.))),
             );
         }
         let mut bar = row()
@@ -224,6 +211,9 @@ impl Ui {
         let sums = [cur, &r.previous, &r.night];
         let cells = |name: &str, values: [String; 3]| {
             row()
+                .border_t_1()
+                .border_color(p.divider)
+                .pt(px(7.))
                 .child(self.hint(name).flex_1())
                 .children(values.map(|s| div().flex_1().child(s)))
         };

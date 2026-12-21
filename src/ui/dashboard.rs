@@ -181,15 +181,16 @@ impl Palette {
 }
 impl Ui {
     pub(super) fn periods(&self, m: &Model) -> Div {
-        let mut controls = row().gap_1();
+        let mut controls = self.segments();
         for h in Config::HISTORY_PERIODS {
             controls = controls.child(
-                self.button(
+                self.segment(
                     format!("{h} {}", Text::Hour.get()),
                     m.config.period_hours == h,
                     move |m| m.config.period_hours = h,
                 )
-                .px_2(),
+                .px_2()
+                .flex_grow(1.),
             );
         }
         controls
@@ -237,7 +238,7 @@ impl Ui {
         if let Some(r) = m.snapshot.readings.last() {
             let mut values = row().flex_wrap().justify_between().child(self.value(
                 m,
-                if small { 38. } else { 62. },
+                if small { 38. } else { 60. },
                 true,
                 true,
             ));
@@ -248,17 +249,21 @@ impl Ui {
                 } else {
                     unit.delta(change)
                 };
-                values = values.child(
-                    col()
-                        .items_end()
-                        .gap_0()
-                        .child(heading(format!("{delta} {}", unit.label())))
-                        .child(self.hint(format!(
-                            "{} · {mins} {}",
-                            r.trend.label(),
-                            Text::Minute.get()
-                        ))),
-                );
+                values =
+                    values.child(
+                        col()
+                            .items_end()
+                            .gap_0()
+                            .child(
+                                heading(format!("{delta} {}", unit.label()))
+                                    .text_size(px(if small { 16. } else { 20. })),
+                            )
+                            .child(self.hint(format!(
+                                "{} · {mins} {}",
+                                r.trend.label(),
+                                Text::Minute.get()
+                            ))),
+                    );
             }
             let mut status = row().flex_wrap();
             if m.snapshot.state == State::Simulation {
@@ -311,7 +316,7 @@ impl Ui {
                 a.settings_tab = 1;
             },
         ));
-        let mut actions = row();
+        let mut actions = row().flex_wrap();
         if let Some(sync) = s.last_sync {
             actions = actions.child(self.hint(format!(
                 "{} {}",
@@ -320,8 +325,10 @@ impl Ui {
             )))
         }
         if m.can_refresh() {
-            actions = actions.child(self.button(
-                format!("↻  {}", Text::Refresh.get()),
+            actions = actions.child(self.tool(
+                Symbol::Refresh,
+                Text::Refresh,
+                true,
                 false,
                 Model::refresh,
             ))
@@ -347,7 +354,12 @@ impl Ui {
             ))
             .child(self.hint(c.unit.label()));
         view = view
-            .child(self.card().child(status).child(self.summary(m, false)))
+            .child(
+                self.card()
+                    .child(status)
+                    .child(div().h(px(1.)).bg(self.p.divider))
+                    .child(self.summary(m, false)),
+            )
             .child(
                 self.card()
                     .gap_3()
@@ -367,24 +379,38 @@ impl Ui {
         view
     }
     pub(super) fn preview(&self, m: &Model) -> Div {
-        col()
-            .size_full()
-            .bg(self.p.panel)
-            .rounded_xl()
-            .p_3()
+        // The macOS material and its border live under the transparent Metal view.
+        let panel = col().size_full();
+        #[cfg(target_os = "macos")]
+        // Keep labels legible even over a bright desktop in dark mode.
+        let panel = panel
+            .bg(self.p.surface.alpha(if self.p.dark { 0.66 } else { 0.48 }))
+            .p(px(14.));
+        #[cfg(windows)]
+        let panel = panel.bg(self.p.surface).rounded_xl().p_3();
+        panel
             .child(
                 row()
-                    .justify_between()
-                    .child(self.button(Text::Dashboard.get(), false, Model::show_dashboard))
-                    .child(self.button(Text::Settings.get(), false, |m| {
-                        m.show_dashboard();
-                        m.page = Page::Settings
-                    }))
+                    .gap_1()
+                    .child(self.tool(
+                        Symbol::Pulse,
+                        Text::Dashboard,
+                        true,
+                        false,
+                        Model::show_dashboard,
+                    ))
+                    .child(div().flex_1())
                     .child(
-                        self.button("×", false, |m| m.popover.close(Instant::now()))
-                            .aria_label(Text::Close.get()),
-                    ),
+                        self.tool(Symbol::Settings, Text::Settings, true, false, |m| {
+                            m.show_dashboard();
+                            m.page = Page::Settings
+                        }),
+                    )
+                    .child(self.tool(Symbol::Close, Text::Close, false, false, |m| {
+                        m.popover.close(Instant::now())
+                    })),
             )
+            .child(div().h(px(1.)).bg(self.p.divider))
             .child(self.summary(m, true))
             .child(self.periods(m))
             .child(self.chart(m, 172., false))

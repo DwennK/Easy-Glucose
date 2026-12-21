@@ -5,6 +5,8 @@ mod input;
 pub mod popover;
 mod settings;
 pub(crate) mod statistics;
+mod symbols;
+use symbols::Symbol;
 mod theme;
 pub(crate) mod widget;
 mod windows;
@@ -77,9 +79,9 @@ impl Render for Root {
         div()
             .size_full()
             .track_focus(&self.focus)
-            .text_size(px(14.))
+            .text_size(px(13.))
             .line_height(relative(1.35))
-            .text_color(ui.p.ink)
+            .text_color(ui.p.text)
             .on_key_down(cx.listener(Self::key))
             .child(body)
     }
@@ -163,30 +165,53 @@ impl Ui {
         cx: &mut Context<Root>,
     ) -> Div {
         let p = self.p;
-        let mut nav = row()
+        let width = f32::from(w.viewport_size().width);
+        let nav = row()
             .px_4()
-            .py_3()
+            .py(px(11.))
             .flex_none()
             .flex_wrap()
-            .bg(p.panel)
-            .border_b_1()
-            .border_color(p.line);
+            .justify_between()
+            .min_h(px(57.));
+        #[cfg(target_os = "macos")]
+        let mut nav = nav
+            .when(!w.is_fullscreen(), |s| s.pl(px(94.)))
+            .on_mouse_down(MouseButton::Left, |e, w, _| {
+                if e.click_count == 2 {
+                    w.titlebar_double_click()
+                } else if !w.is_fullscreen() {
+                    w.start_window_move()
+                }
+            });
+        #[cfg(windows)]
+        let mut nav = nav;
         if m.page == Page::Onboarding {
-            nav = nav.child(heading("Easy Glucose"))
+            nav = nav
+                .px_4()
+                .justify_center()
+                .child(Symbol::Source.draw(p.tint, 19.))
+                .child(heading("Easy Glucose"))
         } else {
-            for (page, title) in [
-                (Page::Dashboard, Text::Dashboard),
-                (Page::Statistics, Text::Statistics),
-                (Page::Settings, Text::Settings),
+            #[cfg(target_os = "macos")]
+            if width >= 700. {
+                nav = nav.child(heading("Easy Glucose").text_size(px(13.)).flex_none());
+            }
+            let mut pages = self.segments().rounded_full().p(px(3.));
+            for (page, title, icon) in [
+                (Page::Dashboard, Text::Dashboard, Symbol::Pulse),
+                (Page::Statistics, Text::Statistics, Symbol::Statistics),
+                (Page::Settings, Text::Settings, Symbol::Settings),
             ] {
-                nav = nav.child(self.button(title.get(), m.page == page, move |a| {
+                pages = pages.child(self.tab(icon, title, m.page == page, move |a| {
                     a.page = page;
                     a.languages_open = false;
                     a.confirm_clear = false;
                 }));
             }
-            nav = nav.child(div().flex_1()).child(self.button(
-                Text::Widget.get(),
+            nav = nav.child(pages).child(self.tool(
+                Symbol::Widget,
+                Text::Widget,
+                width >= 620.,
                 m.config.widget_open,
                 |a| a.config.widget_open = !a.config.widget_open,
             ));
@@ -223,21 +248,27 @@ impl Ui {
         if m.page == Page::Dashboard && m.updates.has_update() {
             content = content.child(self.updates(m))
         }
+        let mut toolbar = col()
+            .gap_0()
+            .flex_none()
+            .border_b_1()
+            .border_color(p.divider)
+            .child(nav);
         if m.page == Page::Settings {
-            let mut tabs = row().flex_wrap();
+            let mut tabs = self.segments();
             for (i, t) in [
                 (0, Text::Display),
                 (1, Text::SourcesTab),
                 (3, Text::Alerts),
                 (2, Text::Advanced),
             ] {
-                tabs = tabs.child(self.button(t.get(), m.settings_tab == i, move |a| {
+                tabs = tabs.child(self.segment(t.get(), m.settings_tab == i, move |a| {
                     a.settings_tab = i;
                     a.languages_open = false;
                     a.confirm_clear = false;
                 }));
             }
-            nav = nav.child(tabs.w_full())
+            toolbar = toolbar.child(row().w_full().justify_center().px_3().pb_3().child(tabs))
         }
         let id = m.page as usize * 10 + m.settings_tab;
         content = content.child(match m.page {
@@ -245,7 +276,7 @@ impl Ui {
             Page::Statistics => self.stats(m),
             Page::Settings | Page::Onboarding => self.settings(m, fields, w, cx),
         });
-        col().gap_0().size_full().bg(p.bg).child(nav).child(
+        col().gap_0().size_full().bg(p.bg).child(toolbar).child(
             col()
                 .id(("page", id))
                 .items_center()

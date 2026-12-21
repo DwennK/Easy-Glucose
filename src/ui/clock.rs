@@ -93,8 +93,8 @@ impl Ui {
             .gap_0()
             .items_center()
             .justify_center()
-            .rounded_md()
-            .bg(self.p.panel.alpha(0.8))
+            .rounded(px(12.))
+            .bg(self.p.surface.alpha(0.9))
             .cursor_grab()
             .on_mouse_down(MouseButton::Left, move |e, w, _| {
                 if let Some(start) = cursor_position(w.scale_factor()) {

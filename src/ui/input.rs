@@ -692,10 +692,16 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
             .overflow_hidden()
-            .rounded_md()
+            .rounded(px(8.))
+            .bg(rgba(0x80808010))
             .border_1()
-            .border_color(rgba(0x8595aa80))
-            .focus(|s| s.border_color(rgb(0x3285f8)))
+            .border_color(rgba(0x88888855))
+            .focus(|s| {
+                s.border_color(rgb(0x007aff)).shadow(vec![
+                    gpui::BoxShadow::new(px(0.), px(0.), rgba(0x007aff4d).into())
+                        .spread_radius(px(2.)),
+                ])
+            })
             .tab_stop(true)
             .role(if self.secret {
                 gpui::Role::PasswordInput
@@ -703,13 +709,14 @@ impl Render for TextInput {
                 gpui::Role::TextInput
             })
             .aria_label(self.label.clone())
-            .line_height(px(30.))
-            .text_size(px(14.))
+            .line_height(px(22.))
+            .text_size(px(13.))
             .child(
                 div()
-                    .h(px(30. + 4. * 2.))
+                    .h(px(30.))
                     .w_full()
-                    .p(px(4.))
+                    .py(px(4.))
+                    .px(px(8.))
                     .overflow_hidden()
                     .child(TextElement { input: cx.entity() }),
             )

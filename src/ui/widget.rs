@@ -96,8 +96,8 @@ impl Ui {
             .size_full()
             .gap_0()
             .justify_center()
-            .rounded_xl()
-            .bg(self.p.panel.alpha(c.widget.opacity as f32 / 100.))
+            .rounded(px(16.))
+            .bg(self.p.surface.alpha(c.widget.opacity as f32 / 100.))
             .p(px(if mini { 4. } else { 10. }))
             .when(c.widget.hover && !c.widget.passthrough, |body| {
                 body.on_hover(move |_, _, _| wake.layout())
@@ -110,6 +110,8 @@ impl Ui {
                     .h(px(28.))
                     .child(
                         self.hint("Easy Glucose")
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(self.p.text)
                             .flex_1()
                             .cursor_grab()
                             .on_mouse_down(MouseButton::Left, drag.clone()),
@@ -126,17 +128,17 @@ impl Ui {
                         .px_2()
                         .min_h(px(23.)),
                     )
+                    .child(self.tool(
+                        Symbol::Open,
+                        Text::OpenApp,
+                        false,
+                        false,
+                        Model::show_dashboard,
+                    ))
                     .child(
-                        self.button("↗", false, Model::show_dashboard)
-                            .aria_label(Text::OpenApp.get())
-                            .px_2()
-                            .min_h(px(23.)),
-                    )
-                    .child(
-                        self.button("×", false, |a| a.config.widget_open = false)
-                            .aria_label(Text::HideWidget.get())
-                            .px_2()
-                            .min_h(px(23.)),
+                        self.tool(Symbol::Close, Text::HideWidget, false, false, |a| {
+                            a.config.widget_open = false
+                        }),
                     ),
             );
         }
