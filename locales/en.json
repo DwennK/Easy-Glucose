@@ -1,4 +1,5 @@
 {
+  "BatterySaver": "Reduce effects on battery",
   "Provider": "Provider",
   "DexcomHelp": "Use the sensor wearer’s account. Enable sharing and add a follower in Dexcom.",
   "LibreHelp": "Use your LibreLinkUp account after accepting a sharing invitation.",

@@ -1,4 +1,7 @@
 use std::time::{Duration, Instant};
+#[cfg(target_os = "macos")]
+pub const SIZE: emath::Vec2 = emath::vec2(420.0, 354.0);
+#[cfg(windows)]
 pub const SIZE: emath::Vec2 = emath::vec2(420.0, 382.0);
 
 pub struct Popover {
@@ -55,11 +58,12 @@ impl Popover {
 }
 
 pub fn position(anchor: emath::Rect, screen: emath::Rect, size: emath::Vec2) -> emath::Pos2 {
-    let min = screen.min + emath::vec2(8.0, 4.0);
+    const MENU_GAP: f32 = 1.0;
+    let min = screen.min + emath::vec2(8.0, MENU_GAP);
     let max = (screen.max - size - emath::vec2(8.0, 8.0)).max(min);
     emath::pos2(
         (anchor.center().x - size.x / 2.0).clamp(min.x, max.x),
-        (anchor.bottom() + 4.0).clamp(min.y, max.y),
+        (anchor.bottom() + MENU_GAP).clamp(min.y, max.y),
     )
 }
 
@@ -70,17 +74,17 @@ mod tests {
     fn stays_below_tray_and_inside_each_screen_in_logical_points() {
         let screen = emath::Rect::from_min_max(emath::pos2(0.0, 25.0), emath::pos2(1470.0, 900.0));
         let anchor = emath::Rect::from_min_size(emath::pos2(1390.0, 0.0), emath::vec2(80.0, 25.0));
-        assert_eq!(position(anchor, screen, SIZE), emath::pos2(1042.0, 29.0));
+        assert_eq!(position(anchor, screen, SIZE), emath::pos2(1042.0, 26.0));
         let central_anchor =
             emath::Rect::from_min_size(emath::pos2(800.0, 0.0), emath::vec2(80.0, 25.0));
         let centered = position(central_anchor, screen, SIZE);
         assert_eq!(centered.x + SIZE.x / 2.0, central_anchor.center().x);
-        assert_eq!(centered.y, central_anchor.bottom() + 4.0);
+        assert_eq!(centered.y, central_anchor.bottom() + 1.0);
         let left_screen = screen.translate(emath::vec2(-1470.0, -300.0));
         let left_anchor = anchor.translate(emath::vec2(-1470.0, -300.0));
         assert_eq!(
             position(left_anchor, left_screen, SIZE),
-            emath::pos2(-428.0, -271.0)
+            emath::pos2(-428.0, -274.0)
         );
         let left_edge =
             emath::Rect::from_min_size(emath::pos2(-1465.0, -300.0), emath::vec2(80.0, 25.0));

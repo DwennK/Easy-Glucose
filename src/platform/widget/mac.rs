@@ -1,14 +1,17 @@
-use super::{Desktop, Screen};
+use super::{Desktop, HoverWatch, Screen};
+use crate::app::Wake;
 use emath::{Rect, pos2, vec2};
-use objc2::MainThreadMarker;
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+};
 use objc2_app_kit::NSUserInterfaceItemIdentification;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSApplication, NSAutoresizingMaskOptions as Resize, NSEvent, NSScreen,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindowOrderingMode,
+    NSApplication, NSAutoresizingMaskOptions as Resize, NSColor, NSEvent, NSScreen, NSTrackingArea,
+    NSTrackingAreaOptions as Options, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSVisualEffectState, NSVisualEffectView, NSWindowOrderingMode,
 };
-use objc2_foundation::{NSNumber, NSString};
+use objc2_foundation::{NSNumber, NSObject, NSString};
 
 // Called only on the AppKit thread. Skip per-screen names, device IDs and layout.
 pub fn pointer_inside(bounds: Rect) -> Option<bool> {
@@ -75,8 +78,9 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
     if frame != window.frame() {
         window.setFrame_display(frame, false);
     }
-    if window.hasShadow() {
-        window.setHasShadow(false);
+    let preview = title == super::PREVIEW_TITLE;
+    if window.hasShadow() != preview {
+        window.setHasShadow(preview);
     }
     let view = window.contentView()?;
     // Window and content view are both retained here on the AppKit thread.
@@ -88,7 +92,7 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
         .iter()
         .filter(|v| v.identifier().as_deref() == Some(&tag))
         .find_map(|v| v.downcast::<NSVisualEffectView>().ok());
-    if !blur {
+    if !preview && !blur {
         if let Some(effect) = existing {
             effect.removeFromSuperview();
         }
@@ -101,7 +105,17 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
             effect.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
             effect.setAutoresizingMask(Resize::ViewWidthSizable | Resize::ViewHeightSizable);
             effect.setWantsLayer(true);
-            if let Some(layer) = effect.layer() {
+            if preview {
+                // Clip both the GPUI tint and the AppKit material to the same curve.
+                for layer in effect.layer().into_iter().chain(view.layer()) {
+                    layer.setCornerCurve(unsafe { objc2_quartz_core::kCACornerCurveContinuous });
+                    layer.setCornerRadius(19.0);
+                    layer.setMasksToBounds(true);
+                }
+                if let Some(content) = view.layer() {
+                    content.setBorderWidth(1.0 / window.backingScaleFactor().max(1.0));
+                }
+            } else if let Some(layer) = effect.layer() {
                 layer.setCornerRadius(16.0);
                 layer.setMasksToBounds(true);
             }
@@ -110,6 +124,9 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
                 NSWindowOrderingMode::Below,
                 Some(&view),
             );
+            if preview {
+                window.invalidateShadow();
+            }
             effect
         });
         // Both constants are immutable AppKit appearance names.
@@ -122,6 +139,11 @@ pub fn apply(title: &str, rect: Rect, blur: bool, dark: bool) -> Option<()> {
         };
         if effect.appearance().is_none_or(|a| &*a.name() != name) {
             effect.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+            if preview && let Some(layer) = view.layer() {
+                let (gray, alpha) = if dark { (1., 0.24) } else { (0., 0.20) };
+                let rim = NSColor::colorWithSRGBRed_green_blue_alpha(gray, gray, gray, alpha);
+                layer.setBorderColor(Some(&rim.CGColor()));
+            }
         }
     }
     Some(())
@@ -160,4 +182,92 @@ pub fn floating(title: &str, top: bool, passthrough: bool) {
             w.setLevel(level)
         }
     });
+}
+
+pub fn on_battery() -> bool {
+    use std::ffi::c_void;
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOPSCopyPowerSourcesInfo() -> *const c_void;
+        fn IOPSGetProvidingPowerSourceType(info: *const c_void) -> *const NSString;
+        fn CFRelease(value: *const c_void);
+    }
+    // The borrowed CFString is toll-free bridged to NSString and lives as long as info.
+    unsafe {
+        let info = IOPSCopyPowerSourcesInfo();
+        if info.is_null() {
+            return false;
+        }
+        let battery = IOPSGetProvidingPowerSourceType(info)
+            .as_ref()
+            .is_some_and(|s| s == &*NSString::from_str("Battery Power"));
+        CFRelease(info);
+        battery
+    }
+}
+
+// Track just the view boundary, including when AppKit passes clicks through.
+// The OS maintains the tracking rect as GPUI resizes or moves the window.
+define_class!(
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Wake]
+    struct EasyGlucoseHover;
+
+    impl EasyGlucoseHover {
+        #[unsafe(method(mouseEntered:))]
+        fn entered(&self, _: &NSEvent) { self.ivars().layout(); }
+        #[unsafe(method(mouseExited:))]
+        fn exited(&self, _: &NSEvent) { self.ivars().layout(); }
+    }
+);
+
+pub(crate) struct HoverMonitor {
+    view: Retained<NSView>,
+    area: Retained<NSTrackingArea>,
+    _owner: Retained<EasyGlucoseHover>,
+}
+impl HoverMonitor {
+    pub fn track(slot: &mut Option<Self>, watch: Option<HoverWatch>, wake: &Wake) -> bool {
+        if watch.is_none() {
+            *slot = None;
+            return true;
+        }
+        if slot.is_some() {
+            return true;
+        }
+        let Some(mtm) = MainThreadMarker::new() else {
+            return false;
+        };
+        let Some(view) = with_window(super::WIDGET_TITLE, |w| w.contentView()).flatten() else {
+            return false;
+        };
+        let this = EasyGlucoseHover::alloc(mtm).set_ivars(wake.clone());
+        // NSObject's init, called once on the AppKit thread.
+        let owner: Retained<EasyGlucoseHover> = unsafe { msg_send![super(this), init] };
+        let options =
+            Options::MouseEnteredAndExited | Options::ActiveAlways | Options::InVisibleRect;
+        // The owner implements both tracking callbacks and outlives the tracking area.
+        let area = unsafe {
+            NSTrackingArea::initWithRect_options_owner_userInfo(
+                NSTrackingArea::alloc(),
+                view.bounds(),
+                options,
+                Some(&owner),
+                None,
+            )
+        };
+        view.addTrackingArea(&area);
+        *slot = Some(Self {
+            view,
+            area,
+            _owner: owner,
+        });
+        true
+    }
+}
+impl Drop for HoverMonitor {
+    fn drop(&mut self) {
+        self.view.removeTrackingArea(&self.area);
+    }
 }

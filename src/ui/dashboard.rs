@@ -59,6 +59,110 @@ fn visible_readings(readings: &[Reading], start: i64, end: i64) -> &[Reading] {
     &readings[first..past_last]
 }
 
+// Geometry is normalized so the dashboard, preview and widget can share one
+// entry. Screen coordinates and the tooltip are resolved at paint time.
+#[derive(PartialEq)]
+struct ChartKey {
+    generation: u64,
+    revision: u64,
+    period: u8,
+    limits: (u16, u16),
+    dark: bool,
+    clock: i64,
+}
+struct Chart {
+    key: ChartKey,
+    start: i64,
+    end: i64,
+    floor: f32,
+    ceil: f32,
+    data: Vec<Reading>,
+    dots: Vec<(f32, f32, Rgba)>,
+    ticks: Vec<(f32, String)>,
+}
+impl Chart {
+    fn nearest(&self, time: f64) -> Option<&Reading> {
+        let i = self
+            .data
+            .partition_point(|r| (r.measured_at.timestamp() as f64) < time);
+        nearest_reading(
+            &self.data[i.saturating_sub(1)..(i + 1).min(self.data.len())],
+            time,
+            self.start as f64,
+            self.end as f64,
+        )
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ChartCache(RefCell<Option<Rc<Chart>>>);
+impl ChartCache {
+    fn get(
+        &self,
+        readings: &[Reading],
+        c: &Config,
+        p: Palette,
+        version: (u64, u64),
+        now: i64,
+    ) -> Rc<Chart> {
+        let key = ChartKey {
+            generation: version.0,
+            revision: version.1,
+            period: c.period_hours,
+            limits: (c.low, c.high),
+            dark: p.dark,
+            clock: now.div_euclid(30),
+        };
+        let mut cache = self.0.borrow_mut();
+        if let Some(old) = cache.as_ref().filter(|v| v.key == key) {
+            return old.clone();
+        }
+        let start = now - i64::from(c.period_hours) * 3600;
+        let end = now + i64::from(c.period_hours) * 54;
+        let data = visible_readings(readings, start, end).to_vec();
+        let floor = data
+            .iter()
+            .map(|r| r.mgdl as f32)
+            .fold(c.low as f32, f32::min)
+            - 20.;
+        let ceil = data
+            .iter()
+            .map(|r| r.mgdl as f32)
+            .fold(c.high as f32, f32::max)
+            + 20.;
+        let x = |t: i64| (t - start) as f32 / (end - start) as f32;
+        let dots = data
+            .iter()
+            .map(|r| {
+                (
+                    x(r.measured_at.timestamp()),
+                    (ceil - r.mgdl as f32) / (ceil - floor),
+                    p.zone(glucose_zone(r, c)),
+                )
+            })
+            .collect();
+        let ticks = (0..=4)
+            .filter_map(|i| {
+                let t = start + i * (now - start) / 4;
+                let dt = chrono::DateTime::from_timestamp(t, 0)?;
+                Some((x(t), dt.with_timezone(&Local).format("%H:%M").to_string()))
+            })
+            .collect();
+        let chart = Rc::new(Chart {
+            key,
+            start,
+            end,
+            floor,
+            ceil,
+            data,
+            dots,
+            ticks,
+        });
+        *cache = Some(chart.clone());
+        chart
+    }
+}
+
 impl Palette {
     fn zone(self, z: Zone) -> Rgba {
         match z {
@@ -289,12 +393,16 @@ impl Ui {
         let p = self.p;
         let c = &m.config;
         let hours = c.period_hours;
-        let now = Utc::now().timestamp();
-        let start = now - i64::from(hours) * 3600;
-        let end = now + i64::from(hours) * 54;
-        let readings = visible_readings(&m.snapshot.readings, start, end);
+        let chart = m.chart.get(
+            &m.snapshot.readings,
+            c,
+            p,
+            (m.generation, m.data_revision),
+            Utc::now().timestamp(),
+        );
+        let (start, end, floor, ceil) = (chart.start, chart.end, chart.floor, chart.ceil);
         let frame = div().w_full().h(px(height)).flex_none();
-        if readings.is_empty() {
+        if chart.data.is_empty() {
             let label = if m.snapshot.readings.is_empty() {
                 Text::NoData.get().into()
             } else {
@@ -309,14 +417,8 @@ impl Ui {
                 .child(self.hint(label))
                 .into_any_element();
         }
-        let colors = readings
-            .iter()
-            .map(|r| p.zone(glucose_zone(r, c)))
-            .collect::<Vec<_>>();
-        let data = readings.to_vec();
         let (low, high, unit) = (c.low as f32, c.high as f32, c.unit);
-        let floor = data.iter().map(|r| r.mgdl as f32).fold(low, f32::min) - 20.;
-        let ceil = data.iter().map(|r| r.mgdl as f32).fold(high, f32::max) + 20.;
+        let reduce_effects = m.reduce_effects();
         let plot = canvas(
             |_, _, _| (),
             move |bounds, _, w, cx| {
@@ -349,20 +451,17 @@ impl Ui {
                     p.green.alpha(0.065),
                 ));
                 if !mini {
-                    for i in 0..=4 {
-                        let t = start + i * (now - start) / 4;
-                        let xx = x(t);
+                    for (position, label) in &chart.ticks {
+                        let xx = position * width;
                         w.paint_quad(fill(rect(xx, 0., 1., height), p.line));
-                        if let Some(dt) = chrono::DateTime::from_timestamp(t, 0) {
-                            text(
-                                w,
-                                cx,
-                                dt.with_timezone(&Local).format("%H:%M").to_string(),
-                                (xx - 14.).max(0.),
-                                height + 6.,
-                                p.muted,
-                            )
-                        }
+                        text(
+                            w,
+                            cx,
+                            label.clone(),
+                            (xx - 14.).max(0.),
+                            height + 6.,
+                            p.muted,
+                        );
                     }
                 }
                 for (value, color) in [(low, p.red), (high, p.amber)] {
@@ -382,15 +481,14 @@ impl Ui {
                 let hover = if bounds.contains(&mouse) && w.is_window_hovered() {
                     let time = start as f64
                         + f64::from((mouse.x - origin.x) / px(width)) * (end - start) as f64;
-                    nearest_reading(&data, time, start as f64, end as f64).map(|r| (r, time))
+                    chart.nearest(time).map(|r| (r, time))
                 } else {
                     None
                 };
-                for (i, r) in data.iter().enumerate() {
-                    let xx = x(r.measured_at.timestamp());
-                    let yy = y(r.mgdl as f32);
-                    let latest = i + 1 == data.len();
-                    let selected = hover.is_some_and(|(v, _)| v == r);
+                for (i, &(nx, ny, color)) in chart.dots.iter().enumerate() {
+                    let (xx, yy) = (nx * width, ny * height);
+                    let latest = i + 1 == chart.dots.len();
+                    let selected = hover.is_some_and(|(v, _)| std::ptr::eq(v, &chart.data[i]));
                     let radius = if selected || latest {
                         if mini { 3. } else { 4.5 }
                     } else if mini {
@@ -398,11 +496,11 @@ impl Ui {
                     } else {
                         2.6
                     };
-                    if latest || selected {
+                    if !reduce_effects && (latest || selected) {
                         w.paint_quad(
                             fill(
                                 rect(xx - radius * 2., yy - radius * 2., radius * 4., radius * 4.),
-                                colors[i].alpha(0.18),
+                                color.alpha(0.18),
                             )
                             .corner_radii(px(radius * 2.)),
                         )
@@ -410,7 +508,7 @@ impl Ui {
                     w.paint_quad(
                         fill(
                             rect(xx - radius, yy - radius, radius * 2., radius * 2.),
-                            colors[i],
+                            color,
                         )
                         .corner_radii(px(radius)),
                     );
@@ -461,6 +559,47 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_shares_geometry_and_invalidates_without_changing_hover_selection() {
+        let cache = ChartCache::default();
+        let mut c = Config::default();
+        let p = Palette::new(crate::storage::Theme::Light, WindowAppearance::Light);
+        let readings: Vec<_> = [120, 300, 900]
+            .into_iter()
+            .map(|t| Reading {
+                mgdl: 100,
+                measured_at: chrono::DateTime::from_timestamp(t, 0).unwrap(),
+                trend: crate::core::Trend::Flat,
+                limit: None,
+            })
+            .collect();
+        let get = |c: &Config, p, version, t| cache.get(&readings, c, p, version, t);
+        let a = get(&c, p, (0, 1), 900);
+        c.unit = Unit::Mgdl;
+        assert!(Rc::ptr_eq(&a, &get(&c, p, (0, 1), 929)));
+        for t in [0., 120., 210., 211., 600., 800., 980.] {
+            assert_eq!(
+                a.nearest(t),
+                nearest_reading(&readings, t, a.start as f64, a.end as f64)
+            );
+        }
+        let mut old = a;
+        for (period, low, dark, version, time) in [
+            (6, 70, false, (0, 1), 930),
+            (6, 70, false, (0, 2), 930),
+            (6, 70, false, (1, 2), 930),
+            (3, 70, false, (1, 2), 930),
+            (3, 110, false, (1, 2), 930),
+            (3, 110, true, (1, 2), 930),
+        ] {
+            c.period_hours = period;
+            c.low = low;
+            let new = get(&c, Palette { dark, ..p }, version, time);
+            assert!(!Rc::ptr_eq(&old, &new));
+            old = new;
+        }
+    }
 
     #[test]
     fn sample_colors_respect_exact_values_and_sensor_limits_in_both_units() {

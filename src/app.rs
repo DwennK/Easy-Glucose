@@ -56,8 +56,11 @@ pub enum Page {
 pub struct App {
     pub diagnostics_start: Option<Instant>,
     pub ctx: Wake,
+    on_battery: bool,
+    next_power_check: Instant,
     pub config: Config,
     pub snapshot: Snapshot,
+    pub(crate) chart: ui::dashboard::ChartCache,
     pub(crate) data_revision: u64,
     pub page: Page,
     pub account_open: bool,
@@ -117,8 +120,11 @@ impl App {
         let provider = config.provider;
         let mut app = Self {
             diagnostics_start: None,
+            on_battery: false,
+            next_power_check: Instant::now(),
             ctx,
             config,
+            chart: Default::default(),
             data_revision: 0,
             snapshot: Snapshot {
                 provider,
@@ -332,7 +338,18 @@ impl App {
         self.page = Page::Dashboard;
         self.ctx.wake();
     }
+    pub(crate) fn reduce_effects(&self) -> bool {
+        self.config.reduce_effects(self.on_battery)
+    }
+    pub(crate) fn drag_interval(&self) -> Duration {
+        Duration::from_millis(if self.reduce_effects() { 33 } else { 16 })
+    }
     pub(crate) fn tick(&mut self) -> Duration {
+        // Use the existing scheduler instead of introducing another wake timer.
+        if Instant::now() >= self.next_power_check {
+            self.on_battery = crate::platform::widget::on_battery();
+            self.next_power_check = Instant::now() + Duration::from_secs(30);
+        }
         let mut delay = Duration::from_secs(30);
         while let Ok(event) = self.service.events.try_recv() {
             match event {
@@ -424,6 +441,8 @@ impl App {
             self.show_dashboard();
         }
         if let Some(tray) = &mut self.tray {
+            #[cfg(target_os = "macos")]
+            tray.highlight_preview(self.popover.open);
             tray.sync_widget_checks(&self.config);
             let title = self
                 .snapshot

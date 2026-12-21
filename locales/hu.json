@@ -1,4 +1,5 @@
 {
+  "BatterySaver": "Effektusok csökkentése akkumulátoros üzemmódban",
   "Provider": "Szolgáltató",
   "DexcomHelp": "Az érzékelőt viselő személy fiókját használja. Kapcsolja be a Share funkciót a Dexcom alkalmazásban, és adjon hozzá egy követőt.",
   "LibreHelp": "A megosztási meghívó elfogadása után használja LibreLinkUp-fiókját.",

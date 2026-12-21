@@ -56,7 +56,7 @@ pub(super) fn placement(m: &mut Model, next: &mut Duration) -> Option<Rect> {
             );
         }
         if pressed {
-            *next = (*next).min(Duration::from_millis(16))
+            *next = (*next).min(m.drag_interval())
         } else {
             m.clock_drag = None
         }

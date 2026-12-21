@@ -29,6 +29,8 @@ pub struct Tray {
     #[cfg(windows)]
     clock_item: CheckMenuItem,
     pub events: Receiver<Action>,
+    #[cfg(target_os = "macos")]
+    highlighted: bool,
     last_title: String,
 }
 impl Tray {
@@ -136,6 +138,8 @@ impl Tray {
             #[cfg(windows)]
             clock_item,
             events: rx,
+            #[cfg(target_os = "macos")]
+            highlighted: false,
             last_title: String::new(),
         })
     }
@@ -181,6 +185,16 @@ impl Tray {
             );
         }
         Some(position)
+    }
+    #[cfg(target_os = "macos")]
+    pub fn highlight_preview(&mut self, open: bool) {
+        if self.highlighted != open
+            && let Some(mtm) = objc2::MainThreadMarker::new()
+            && let Some(button) = self.icon.ns_status_item().and_then(|item| item.button(mtm))
+        {
+            button.highlight(open);
+            self.highlighted = open;
+        }
     }
     pub fn sync_widget_checks(&self, config: &Config) {
         if self.passthrough.is_checked() != config.widget.passthrough {

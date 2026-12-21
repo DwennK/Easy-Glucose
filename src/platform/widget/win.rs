@@ -194,3 +194,109 @@ pub fn floating(title: &str, top: bool, passthrough: bool) {
         }
     }
 }
+
+pub fn on_battery() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut status) != 0 && status.ACLineStatus == 0 }
+}
+
+use super::HoverWatch;
+use windows_sys::Win32::{
+    Foundation::HWND,
+    UI::{
+        Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices},
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
+    },
+};
+
+struct Listener {
+    target: std::cell::Cell<HoverWatch>,
+    wake: crate::app::Wake,
+}
+unsafe extern "system" fn on_pointer(
+    hwnd: HWND,
+    message: u32,
+    wp: usize,
+    lp: isize,
+    _: usize,
+    data: usize,
+) -> isize {
+    if message == WM_INPUT {
+        // Owned by HoverMonitor on this window's thread. No raw input is read or stored.
+        let listener = unsafe { &*(data as *const Listener) };
+        let mut watch = listener.target.get();
+        if watch.crossed(pointer_inside(watch.bounds)) {
+            watch.inside = !watch.inside;
+            listener.target.set(watch);
+            listener.wake.layout();
+        }
+    }
+    unsafe { DefSubclassProc(hwnd, message, wp, lp) }
+}
+
+pub(crate) struct HoverMonitor {
+    hwnd: HWND,
+    listener: Box<Listener>,
+}
+impl HoverMonitor {
+    fn register(hwnd: HWND) -> bool {
+        let mouse = RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 2,
+            dwFlags: if hwnd.is_null() {
+                RIDEV_REMOVE
+            } else {
+                RIDEV_INPUTSINK
+            },
+            hwndTarget: hwnd,
+        };
+        unsafe { RegisterRawInputDevices(&mouse, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+    }
+    pub fn track(
+        slot: &mut Option<Self>,
+        watch: Option<HoverWatch>,
+        wake: &crate::app::Wake,
+    ) -> bool {
+        let Some(watch) = watch else {
+            *slot = None;
+            return true;
+        };
+        if let Some(active) = slot {
+            active.listener.target.set(watch);
+            return true;
+        }
+        // Use the persistent dashboard so toggling always-on-top can recreate the widget.
+        let Some(hwnd) = super::super::own_window(super::DASHBOARD_TITLE) else {
+            return false;
+        };
+        let listener = Box::new(Listener {
+            target: watch.into(),
+            wake: wake.clone(),
+        });
+        let data = std::ptr::from_ref(&*listener) as usize;
+        unsafe {
+            if SetWindowSubclass(hwnd, Some(on_pointer), data, data) == 0 {
+                return false;
+            }
+            if !Self::register(hwnd) {
+                RemoveWindowSubclass(hwnd, Some(on_pointer), data);
+                return false;
+            }
+        }
+        *slot = Some(Self { hwnd, listener });
+        true
+    }
+}
+impl Drop for HoverMonitor {
+    fn drop(&mut self) {
+        Self::register(ptr::null_mut());
+        unsafe {
+            RemoveWindowSubclass(
+                self.hwnd,
+                Some(on_pointer),
+                std::ptr::from_ref(&*self.listener) as usize,
+            );
+        }
+    }
+}

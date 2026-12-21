@@ -120,6 +120,7 @@ pub struct Config {
     pub widget_open: bool,
     pub clock_widget: bool,
     pub clock_widget_position: Option<[f32; 2]>,
+    pub battery_saver: bool,
     pub always_on_top: bool,
     pub start_minimized: bool,
     pub close_to_tray: bool,
@@ -147,6 +148,7 @@ impl Default for Config {
             widget_open: false,
             clock_widget: false,
             clock_widget_position: None,
+            battery_saver: true,
             always_on_top: true,
             start_minimized: false,
             close_to_tray: true,
@@ -162,6 +164,9 @@ impl Default for Config {
     }
 }
 impl Config {
+    pub(crate) fn reduce_effects(&self, on_battery: bool) -> bool {
+        self.battery_saver && on_battery
+    }
     pub const HISTORY_PERIODS: [u8; 4] = [3, 6, 12, 24];
 
     pub fn normalize(&mut self) {
@@ -455,6 +460,17 @@ pub fn delete_credentials(provider: Provider) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn battery_mode_preserves_preferences() {
+        let mut c: Config =
+            serde_json::from_str(r#"{"widget":{"blur":true,"opacity":55}}"#).unwrap();
+        assert!(c.reduce_effects(true));
+        assert!(!c.reduce_effects(false));
+        assert!(c.widget.blur);
+        assert_eq!(c.widget.opacity, 55);
+        c.battery_saver = false;
+        assert!(!c.reduce_effects(true));
+    }
     #[test]
     fn config_cache_round_trip() {
         let dir = tempfile::tempdir().expect("directory");

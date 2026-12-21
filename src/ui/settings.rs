@@ -312,6 +312,9 @@ impl Ui {
         let appearance = self
             .group(Text::AppearanceUnits)
             .child(self.line(Text::Appearance, themes))
+            .child(self.switch(Text::BatterySaver, c.battery_saver, |a| {
+                a.config.battery_saver = !a.config.battery_saver
+            }))
             .child(self.line(Text::Units, units))
             .child(self.language(m));
         let mut widget = self

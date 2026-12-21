@@ -1,6 +1,7 @@
 use super::*;
 use crate::{app::Wake, platform::widget as native, storage::Store};
 use emath::Rect;
+use native::HoverWatch;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Surface {
     Main,
@@ -12,9 +13,9 @@ pub(super) enum Surface {
 impl Surface {
     fn title(self) -> &'static str {
         match self {
-            Self::Main => "Easy Glucose",
-            Self::Widget => "Easy Glucose · Widget",
-            Self::Preview => "Easy Glucose · Preview",
+            Self::Main => native::DASHBOARD_TITLE,
+            Self::Widget => native::WIDGET_TITLE,
+            Self::Preview => native::PREVIEW_TITLE,
             #[cfg(windows)]
             Self::Clock => "Easy Glucose · Clock",
         }
@@ -90,13 +91,9 @@ struct OpenWindow {
     top: bool,
     handle: WindowHandle<Root>,
     paint: Option<Paint>,
+    placement: Option<(Rect, bool, bool, bool)>,
 }
 
-#[derive(Clone, Copy)]
-struct HoverWatch {
-    bounds: Rect,
-    inside: bool,
-}
 impl HoverWatch {
     fn new(c: &Config, state: &widget::Widget, bounds: Rect) -> Option<Self> {
         (c.widget.hover && (c.widget.passthrough || state.expanded) && state.grab.is_none())
@@ -104,9 +101,6 @@ impl HoverWatch {
                 bounds,
                 inside: state.hover_target(),
             })
-    }
-    fn crossed(self, inside: Option<bool>) -> bool {
-        inside.is_some_and(|now| now != self.inside)
     }
 }
 
@@ -195,10 +189,13 @@ fn root(model: Shared, surface: Surface, w: &mut Window, cx: &mut gpui::App) -> 
             })
             .detach();
         }
-        if surface == Surface::Main {
-            cx.observe_window_visibility(w, |r: &mut Root, _, _, _| r.model.borrow().ctx.wake())
-                .detach();
-        }
+        cx.observe_window_visibility(w, |r: &mut Root, visibility, w, _| {
+            if visibility.is_visible() {
+                w.refresh();
+            }
+            r.model.borrow().ctx.layout();
+        })
+        .detach();
         cx.observe_window_appearance(w, |r: &mut Root, _, _| r.model.borrow().ctx.wake())
             .detach();
         Root {
@@ -266,6 +263,9 @@ pub fn run(
                 let mut windows: Vec<OpenWindow> = Vec::new();
                 let mut next_age = Instant::now();
                 let mut hidden = false;
+                let mut monitor = None;
+                let mut hover_mode = None;
+                let wake = model.borrow().ctx.clone();
                 loop {
                     let content = model.borrow().ctx.take_content();
                     let (delay, wanted) = requested(&mut model.borrow_mut());
@@ -288,6 +288,9 @@ pub fn run(
                         {
                             return true;
                         }
+                        if win.surface == Surface::Widget {
+                            monitor = None;
+                        }
                         let _ = win.handle.update(cx, |_, w, _| w.remove_window());
                         false
                     });
@@ -309,6 +312,7 @@ pub fn run(
                                     top: spec.top,
                                     handle,
                                     paint: None,
+                                    placement: None,
                                 }),
                                 Err(e) => {
                                     eprintln!("GPUI {surface:?} {e}");
@@ -328,6 +332,9 @@ pub fn run(
                             continue;
                         };
                         let h = &win.handle;
+                        let visible = h
+                            .update(cx, |_, w, _| w.visibility().is_visible())
+                            .unwrap_or(false);
                         if surface == Surface::Main {
                             let (hide, focus) = {
                                 let mut m = model.borrow_mut();
@@ -339,7 +346,10 @@ pub fn run(
                                 }
                                 (m.hidden, std::mem::take(&mut m.focus_requested))
                             };
-                            if !hide && (content || age_due || hidden || focus) {
+                            if !hide
+                                && (visible || focus || hidden)
+                                && (content || age_due || hidden || focus)
+                            {
                                 let _ = h.update(cx, |_, w, _| w.refresh());
                             }
                             if hide != hidden || focus {
@@ -363,6 +373,7 @@ pub fn run(
                                 let options = &m.config.widget;
                                 (
                                     surface == Surface::Widget
+                                        && !m.reduce_effects()
                                         && options.blur
                                         && options.opacity < 100,
                                     surface == Surface::Widget && options.passthrough,
@@ -373,7 +384,7 @@ pub fn run(
                                 cx.update(|cx| Palette::new(theme, cx.window_appearance()).dark);
                             let paint = {
                                 let m = model.borrow();
-                                if surface == Surface::Widget {
+                                if visible && surface == Surface::Widget {
                                     watch = HoverWatch::new(&m.config, &m.widget, spec.rect);
                                 }
                                 Paint::new(
@@ -385,7 +396,7 @@ pub fn run(
                                     dark,
                                 )
                             };
-                            if age_due || win.paint.as_ref() != Some(&paint) {
+                            if visible && (age_due || win.paint.as_ref() != Some(&paint)) {
                                 let _ = h.update(cx, |_, w, _| w.refresh());
                                 win.paint = Some(paint);
                             }
@@ -396,12 +407,33 @@ pub fn run(
                             } else {
                                 rect
                             };
-                            native::apply(surface.title(), rect, blur, dark);
-                            native::floating(surface.title(), spec.top, passthrough);
+                            // Always place new or moved windows, even if currently off screen.
+                            // Avoid native work on an unchanged, occluded surface.
+                            let placement = (rect, blur, dark, passthrough);
+                            if visible || win.placement != Some(placement) {
+                                if native::apply(surface.title(), rect, blur, dark).is_some() {
+                                    win.placement = Some(placement);
+                                }
+                                native::floating(surface.title(), spec.top, passthrough);
+                            }
                         }
                     }
-                    // Pass-through windows miss enter/leave events. Keep the cheap hit
-                    // test outside model updates, native placement and GPU rendering.
+                    // Only fall back to polling if the native listener could not be installed.
+                    let listening = native::HoverMonitor::track(&mut monitor, watch, &wake);
+                    let mode = watch.map(|_| {
+                        if listening {
+                            "native"
+                        } else {
+                            "timer fallback"
+                        }
+                    });
+                    if start.is_some() && mode != hover_mode {
+                        eprintln!("diagnostic: hover {}", mode.unwrap_or("idle"));
+                        hover_mode = mode;
+                    }
+                    if listening {
+                        watch = None;
+                    }
                     loop {
                         let remaining = deadline.saturating_duration_since(Instant::now());
                         if remaining.is_zero() {

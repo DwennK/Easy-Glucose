@@ -9,6 +9,7 @@ pub(super) fn placement(app: &mut Model, next: &mut Duration) -> Option<(emath::
         return None;
     }
     let desktop = native::desktop()?;
+    let drag_interval = app.drag_interval();
     let state = &mut app.widget;
     let c = &mut app.config;
     let zoom = 1.;
@@ -32,7 +33,7 @@ pub(super) fn placement(app: &mut Model, next: &mut Duration) -> Option<(emath::
     }
 
     if dragging {
-        *next = (*next).min(Duration::from_millis(16));
+        *next = (*next).min(drag_interval);
     }
 
     let stale = app

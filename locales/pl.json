@@ -1,4 +1,5 @@
 {
+  "BatterySaver": "Ogranicz efekty przy zasilaniu z baterii",
   "Provider": "Dostawca",
   "DexcomHelp": "Użyj konta osoby noszącej sensor. W aplikacji Dexcom włącz Share i dodaj obserwatora.",
   "LibreHelp": "Po przyjęciu zaproszenia do udostępniania użyj konta LibreLinkUp.",
