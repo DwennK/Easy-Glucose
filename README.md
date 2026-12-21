@@ -18,13 +18,13 @@ Choose the download for your computer from the [latest release](https://github.c
 | Windows x64 installer | [Easy Glucose Setup](https://github.com/DwennK/Easy-Glucose/releases/latest/download/Easy-Glucose-Setup.exe) | Run the installer. |
 | Windows x64 portable | [Windows x64](https://github.com/DwennK/Easy-Glucose/releases/latest/download/Easy-Glucose-x86_64-pc-windows-msvc.zip) | Extract the entire archive and run the app from the extracted folder. |
 
-**Updating from 1.x** — Open **Settings → Advanced → Updates**, choose **Check for updates**, then **Install and restart**. If your build has no update controls, quit Easy Glucose and install the download for your platform. Version 2 uses your existing settings and local history.
+**Updating Easy Glucose** — Open **Settings → Advanced → Updates**, choose **Check for updates**, then **Install and restart**. If your build has no update controls, quit Easy Glucose and install the download for your platform. Version 2 uses your existing settings and local history.
 
 The macOS apps are ad hoc signed and have not been notarized by Apple. The Windows executable is unsigned.
 
 ## Try the demo
 
-Open Easy Glucose and choose **Try the demo** on the welcome screen, or find it under **Settings → Advanced**. Both screenshots use the built-in demo with fictional readings and custom chart guides.
+Open Easy Glucose and choose **Try the demo** on the welcome screen, or find it under **Settings → Advanced**. Both screenshots use the built-in demo with fictional readings.
 
 To run the demo from source, install Rust via rustup and your platform’s build tools, then run:
 
