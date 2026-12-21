@@ -1,11 +1,11 @@
 <p align="center"><img src="assets/icon.png" alt="" width="86"></p>
 <h1 align="center">Easy Glucose</h1>
 <p align="center">Follow your glucose in a compact desktop window, a floating widget, or the macOS menu bar.</p>
-<p align="center"><a href=".github/workflows/build.yml"><img src="https://github.com/DwennK/Easy-Glucose/actions/workflows/build.yml/badge.svg" alt="Native builds and tests"></a> · Rust · macOS and Windows · <a href="LICENSE">MIT License</a></p>
+<p align="center"><a href=".github/workflows/build.yml"><img src="https://github.com/DwennK/Easy-Glucose/actions/workflows/build.yml/badge.svg" alt="Native builds and tests"></a> · Rust + GPUI · macOS and Windows · <a href="LICENSE">MIT License</a></p>
 
 <p align="center"><a href="#download">Download</a> · <a href="#try-the-demo">Try the demo</a> · <a href="#three-views">Explore the views</a> · <a href="#connect-a-data-source">Connect a data source</a> · <a href="#build-from-source">Build from source</a></p>
 
-<p align="center"><img src="docs/images/dashboard.png" width="600" alt="Easy Glucose dashboard with 12 hours of simulated readings in mmol/L. Red and yellow dots mark readings outside the selected guides."></p>
+<p align="center"><img src="docs/images/dashboard.png" width="720" alt="Easy Glucose showing a simulated glucose reading, a trend arrow and 12 hours of history in mmol/L."></p>
 
 ## Download
 
@@ -18,15 +18,15 @@ Choose the download for your computer from the [latest release](https://github.c
 | Windows x64 installer | [Easy Glucose Setup](https://github.com/DwennK/Easy-Glucose/releases/latest/download/Easy-Glucose-Setup.exe) | Run the installer. |
 | Windows x64 portable | [Windows x64](https://github.com/DwennK/Easy-Glucose/releases/latest/download/Easy-Glucose-x86_64-pc-windows-msvc.zip) | Extract the entire archive and run the app from the extracted folder. |
 
-Starting with 1.1.0, Easy Glucose checks GitHub Releases once a day. Choose **Install and restart** when a new version appears, or check manually in **Settings → Advanced → About**. If you are using 1.0.x, quit it and install 1.1.0 manually once. Your settings and glucose history stay in your user profile.
+**Updating from 1.x** — Open **Settings → Advanced → Updates**, choose **Check for updates**, then **Install and restart**. If your build has no update controls, quit Easy Glucose and install the download for your platform. Version 2 uses your existing settings and local history.
 
 The macOS apps are ad hoc signed and have not been notarized by Apple. The Windows executable is unsigned.
 
 ## Try the demo
 
-Open Easy Glucose and choose **Try the demo** on the welcome screen, or find it under **Settings → Advanced**. The screenshots in this README use the macOS demo with example low and high guides.
+Open Easy Glucose and choose **Try the demo** on the welcome screen, or find it under **Settings → Advanced**. Both screenshots use the built-in demo with fictional readings and custom chart guides.
 
-To run the demo from source, install stable Rust and your platform’s build tools, then run:
+To run the demo from source, install Rust via rustup and your platform’s build tools, then run:
 
 ```sh
 git clone https://github.com/DwennK/Easy-Glucose.git
@@ -34,18 +34,21 @@ cd Easy-Glucose
 cargo run --release --locked -- --demo
 ```
 
-To view your own readings, open **Settings → Sources**, choose your provider and sign in. A green checkmark confirms a successful connection. Easy Glucose shows how old each reading is. Use it as a secondary display and rely on your sensor’s official app for alarms and treatment decisions.
+To view your own readings, open **Settings → Sources**, choose your provider and sign in. Easy Glucose shows how old each reading is. Use it as a secondary display and rely on your sensor’s official app for alarms and treatment decisions.
 
 In **Settings → Alerts**, enable the events you want on this computer and choose a sound and playback intensity for each. Each alert defaults to its Dexcom G7 sound. Soft, Medium, and Intense play three distinct recordings. Select **Listen** to preview a sound or import a personal WAV. Sound names follow the app’s selected language. Desktop alerts use readings received while Easy Glucose is running. The demo supports sound previews.
 
 ## Three views
 
-| macOS menu bar preview | Floating widget |
-| --- | --- |
-| <img src="docs/images/menu-preview.png" width="420" alt="Compact glucose preview with two action buttons and a close button in the upper right"> | <img src="docs/images/widget.png" width="320" alt="Floating widget showing the glucose value, trend, reading time, and chart"> |
-| Click the glucose value to open the chart. The two buttons next to the close button open the dashboard and settings. Press Esc or click outside the preview to close it. | Drag the widget by its reading or toolbar. Choose from three sizes and turn on **Always on top** to keep your reading visible over other windows. |
+**Dashboard.** Open **My glucose** for your latest reading and history. Use **Statistics** to compare periods or **Settings** to manage your sources and display.
 
-Choose **3, 6, 12, or 24 hours** in any chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and yellow dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
+**Floating widget.** Select **Floating window** to show or hide it. Drag by the reading or toolbar, use the hour button to cycle through periods, or click the arrow to return to the dashboard.
+
+<p align="center"><img src="docs/images/widget.png" width="320" alt="Floating GPUI widget showing a simulated reading with a trend arrow, time, change and chart."></p>
+
+**macOS menu bar.** Click the glucose value to open a compact preview. The two buttons beside the close button open the dashboard and settings. Press Esc or click outside the preview to close it.
+
+Choose **3, 6, 12, or 24 hours** in any chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and amber dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
 
 The dashboard shows the latest value and trend arrow on the left. On the right, the change compares the last two readings when they are close enough in time. Readings at least ten minutes old are marked as stale, even when the connection is working.
 
@@ -55,12 +58,12 @@ Right-click the macOS menu bar item or open the Windows system tray menu to acce
 
 ## Customize your floating widget
 
-Open **Settings → Display**. Existing installations keep the full widget. The Windows clock overlay has separate controls.
+Open **Settings → Display**. The app remembers your widget layout. The Windows clock overlay has separate controls.
 
 - **Minimal mode** shows just the value and trend arrow. Demo and stale readings remain labeled. A stale reading hides the trend arrow and change.
 - **Background opacity** adjusts the surface without fading the text. Set it to 0% and turn off blur for a completely clear background. Enabling blur on an opaque background starts at 55%. Native blur depends on macOS or Windows 11 backdrop support and system transparency settings. Without it the background keeps its selected opacity.
 - **Expand on hover** temporarily reveals the full chart and details. Moving away restores your layout. In full mode, choose the toolbar, trend, unit, measurement time, age, change and chart under **Widget contents**.
-- **Click through widget** sends clicks to the window underneath. To move the widget again, turn it off in Display settings or right-click the menu bar or system tray icon and uncheck it.
+- **Click through widget** sends clicks to the window underneath. With **Expand on hover** also enabled, checking the pointer position no longer redraws all open windows. To move the widget again, turn it off in Display settings or right-click the menu bar or system tray icon and uncheck it.
 - Drag near a work area edge to snap into place. With multiple displays, choose a display to restore its saved size and position, or drag to a new location. A missing display temporarily falls back to the primary one.
 
 ## Statistics and exports
@@ -92,7 +95,7 @@ The interface uses your system language by default. You can change it on the wel
 
 ## Build from source
 
-On macOS, install the Xcode Command Line Tools. On Windows, install Visual Studio Build Tools with C++ and the Windows SDK. Python 3 is only required for packaging.
+The project pins Rust 1.100.1 via rustup. On macOS, install the Xcode Command Line Tools. GPUI compiles Metal shaders at runtime. On Windows, install Visual Studio Build Tools with C++ and the Windows SDK including `fxc.exe`. Python 3 is only required for packaging.
 
 ```sh
 cargo fmt --check
@@ -112,7 +115,9 @@ On macOS, open `dist/Easy Glucose.app`. On Windows, run the two packaging script
 | [src/core.rs](src/core.rs) | Unit conversions, glucose trends, reading age, and reading selection. |
 | [src/sources](src/sources) · [src/dexcom.rs](src/dexcom.rs) | Provider clients, authentication, and reading retrieval. |
 | [src/services.rs](src/services.rs) · [src/storage.rs](src/storage.rs) | Background synchronization, caching, and persistence. |
-| [src/ui](src/ui) · [src/platform](src/platform) | Native egui interface, floating widget, and menu bar integration. |
+| [src/ui](src/ui) · [src/platform](src/platform) | Native GPUI interface, floating widget, and menu bar integration. |
 | [locales](locales) | One catalog per language. The build checks that every message has a translation. |
 
 Provider tests use local servers and simulated data. [Architecture (in French)](docs/architecture.md) · [Validation (in French)](docs/validation.md) · [Third-party licenses](THIRD_PARTY.md)
+
+The text input in [src/ui/input.rs](src/ui/input.rs) is adapted from Zed Industries’ GPUI 0.3.0 example `examples/input.rs` under the Apache License 2.0. The distribution includes the license in `licenses/gpui-0.3.0/LICENSE-APACHE`.
