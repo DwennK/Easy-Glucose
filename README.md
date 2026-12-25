@@ -3,7 +3,7 @@
 <p align="center">Follow your glucose in a compact desktop window, a floating widget, or the macOS menu bar.</p>
 <p align="center"><a href=".github/workflows/build.yml"><img src="https://github.com/DwennK/Easy-Glucose/actions/workflows/build.yml/badge.svg" alt="Native builds and tests"></a> · Rust + GPUI · macOS and Windows · <a href="LICENSE">MIT License</a></p>
 
-<p align="center"><a href="#download">Download</a> · <a href="#try-the-demo">Try the demo</a> · <a href="#three-views">Explore the views</a> · <a href="#connect-a-data-source">Connect a data source</a> · <a href="#build-from-source">Build from source</a></p>
+<p align="center"><a href="#download">Download</a> · <a href="#try-the-demo">Try the demo</a> · <a href="#three-views">Explore the views</a> · <a href="#detected-patterns">Detected patterns</a> · <a href="#connect-a-data-source">Connect a data source</a> · <a href="#build-from-source">Build from source</a></p>
 
 <p align="center"><img src="docs/images/dashboard.png" width="720" alt="Easy Glucose showing a simulated glucose reading, a trend arrow and 12 hours of history in mmol/L."></p>
 
@@ -40,7 +40,7 @@ In **Settings → Alerts**, enable the events you want on this computer and choo
 
 ## Three views
 
-**Dashboard.** Open **My glucose** for your latest reading and history. Use **Statistics** to compare periods or **Settings** to manage your sources and display.
+**Dashboard.** Open **My glucose** for your latest reading and history. Use **Statistics** to compare periods and [track recurring patterns](#detected-patterns). Open **Settings** to manage your sources and display.
 
 **Floating widget.** Select **Floating window** to show or hide it. Drag by the reading or toolbar, use the hour button to cycle through periods, or click the arrow to return to the dashboard.
 
@@ -50,7 +50,7 @@ In **Settings → Alerts**, enable the events you want on this computer and choo
 
 **MacBook camera notch.** On a display with a camera cutout, turn on **Settings → Display → Show glucose around the camera notch**. The reading and trend sit on either side of the camera. Hover for history, change the period or open the dashboard. A clock replaces the trend for older readings. Enabled alerts briefly expand the panel. This option is off by default and keeps the menu bar item available. The spring animation respects Reduce Motion and the battery setting.
 
-Choose **3, 6, 12, or 24 hours** in any chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and amber dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
+Choose **3, 6, 12, or 24 hours** in the history chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and amber dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
 
 The dashboard shows the latest value and trend arrow on the left. On the right, the change compares the last two readings when they are close enough in time. Readings at least ten minutes old are marked as stale, even when the connection is working.
 
@@ -92,14 +92,45 @@ Statistics use the active source’s local history. Check **Settings → Advance
 
 ### Detected patterns
 
-In **Statistics**, expand a pattern to compare individual days (gray) with the median (blue, at least three dates at that time). Hover over a curve for its date and value. The shaded time window is the part used for the figures below the chart. **Track pattern** pins the chosen window and shows up to four rolling weeks ending on the selected date, subject to your history retention. A dash marks a missing day. A check marks a matching day for hourly patterns. The local settings store the pattern type and time window separately for each source identity and the demo. Stop tracking, clear the active history or disconnect to remove that selection.
+Open **Statistics → Detected patterns** just below the time-in-range summary. To try it with 30 days of fictional readings, [run the demo from source](#try-the-demo). This feature was added after v2.2.0.
 
-These are descriptive observations. They do not predict glucose, infer causes, trigger alerts or change the PDF and CSV exports. Only numeric intervals with at least 80% coverage of the window on a given date count. Limits and gaps interrupt episodes. Thresholds below are display heuristics and follow the app’s personal chart guides where applicable.
+1. **Choose a period.** Start with **7 days** or **14 days**. Up to three patterns appear automatically. Choose **Show all** if more are available.
+2. **Expand a pattern.** Each gray curve represents one day. The blue line shows the median wherever at least three days have readings. Hover over a curve to see the date and value. The figures below the chart cover the shaded time window.
+3. **Select Track pattern** to pin that time window and see up to four weeks ending on the last selected date. For hourly patterns, a check means the pattern occurred, a blank means it did not, and a dash means there was too little data. Hover over a day for its mean and time in range.
 
-- The analysis scans two-hour windows starting every 30 minutes within the local day. It keeps one representative per pattern type. A recurring pattern needs at least five matching days and 60% of eligible dates. Tracked and declining patterns can remain visible below this threshold.
-- Nighttime lows (00:00–06:00) and highs require 15 continuous minutes outside the relevant guide. Prolonged highs require 90 minutes. A rebound means 15 minutes below the low guide followed by 15 minutes above the high guide within the same continuous window.
-- Morning rises (05:00–10:00) and drops use a net change of at least 36 mg/dL (2 mmol/L). Wide swings span at least 72 mg/dL (4 mmol/L). Stable periods spend at least 90% of observed time in range with a span of at most 36 mg/dL.
-- The weekend comparison uses the difference between mean daily values on weekends and weekdays, with at least two weekend days, three weekdays and an absolute difference of at least 18 mg/dL (1 mmol/L). The time-in-range comparison uses a change of at least 10 percentage points across eligible days. Period comparisons for detection and trend badges require at least five eligible days and 70% of dates in each period.
+For example, **Nighttime lows · 03:00–05:00 · 5 / 6 days** means that five of the six days with enough data had at least 15 consecutive minutes below your low guide in that window. If you selected seven days, one day had too little data to count.
+
+**Weekly tracking** uses the history already on this computer. To build up four weeks of history, set retention to **30 days** under **Settings → Advanced**. The default is seven days. Each account, person or site has its own tracked windows, and the demo keeps a separate list. Select **Stop tracking** to unpin a pattern. Clearing the active history or disconnecting also removes its tracked windows.
+
+<details>
+<summary>How Easy Glucose detects and compares patterns</summary>
+
+These rules describe how the app groups readings. They use your chart guides where applicable and are not clinical thresholds.
+
+The app checks two-hour windows starting every 30 minutes in local time and keeps one window per pattern type. A day counts if numeric readings cover at least 80% of that window. Gaps and sensor limits interrupt episodes. An hourly pattern must occur on at least five days and on at least 60% of eligible days. Tracked and declining patterns can stay visible below that threshold.
+
+| Pattern | What counts |
+| --- | --- |
+| Nighttime lows | At least 15 consecutive minutes below your low guide between 00:00 and 06:00. |
+| High readings | At least 15 consecutive minutes above your high guide. |
+| Prolonged highs | At least 90 consecutive minutes above your high guide. |
+| Low then high | At least 15 consecutive minutes below the low guide followed by at least 15 consecutive minutes above the high guide in the same uninterrupted window. |
+| Morning rise | A net rise of at least 36 mg/dL (2 mmol/L) in an uninterrupted window between 05:00 and 10:00. |
+| Repeated drops | A net drop of at least 36 mg/dL (2 mmol/L) in an uninterrupted window at any time of day. |
+| Wide swings | A gap of at least 72 mg/dL (4 mmol/L) between the lowest and highest values in an uninterrupted window. |
+| Stable period | At least 90% of observed time in range, with at most 36 mg/dL (2 mmol/L) between the lowest and highest values. |
+| Weekend vs weekdays | Weekend and weekday averages differ by at least 18 mg/dL (1 mmol/L). Each eligible day has equal weight. At least two weekend days and three weekdays are required. |
+| Time in range change | Time in range differs from the previous period by at least 10 percentage points. |
+
+Both full-day comparisons use days with at least 80% numeric coverage. The time-in-range comparison and status badges require at least five eligible days covering at least 70% of the dates in each period.
+
+- **New** means the pattern meets the detection rule now but did not in the previous period.
+- **Recurring** means the pattern met the rule in both periods and its frequency held steady or increased.
+- **Less frequent** means the pattern met the rule in the previous period and occurred on a smaller share of eligible days this time. For weekends, the app compares the size of the weekend–weekday difference instead of frequency.
+
+</details>
+
+Easy Glucose analyzes these patterns locally. They describe past readings without inferring causes or predicting future values. They do not trigger alerts or appear in PDF or CSV exports.
 
 ## Connect a data source
 
@@ -149,6 +180,7 @@ python3 scripts/package.py --widgetkit
 | [src/core.rs](src/core.rs) | Unit conversions, glucose trends, reading age, and reading selection. |
 | [src/sources](src/sources) · [src/dexcom.rs](src/dexcom.rs) | Provider clients, authentication, and reading retrieval. |
 | [src/services.rs](src/services.rs) · [src/storage.rs](src/storage.rs) | Background synchronization, caching, and persistence. |
+| [src/statistics.rs](src/statistics.rs) · [src/habits.rs](src/habits.rs) · [src/ui/statistics](src/ui/statistics) | Time coverage, pattern detection, charts and weekly tracking. |
 | [src/ui](src/ui) · [src/platform](src/platform) | Native GPUI interface, floating widget, and menu bar integration. |
 | [locales](locales) | One catalog per language. The build checks that every message has a translation. |
 
