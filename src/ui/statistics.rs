@@ -1,3 +1,4 @@
+mod habits;
 use super::*;
 use crate::{
     core::Unit,
@@ -7,6 +8,7 @@ use crate::{
 use chrono::{Duration as Days, Local, NaiveDate, Timelike};
 
 pub(crate) struct View {
+    habits: habits::View,
     days: i64,
     custom: Option<(NaiveDate, NaiveDate)>,
     cache: Option<(u64, Report)>,
@@ -14,6 +16,7 @@ pub(crate) struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
+            habits: Default::default(),
             days: 7,
             custom: None,
             cache: None,
@@ -23,6 +26,7 @@ impl Default for View {
 impl View {
     pub fn invalidate(&mut self) {
         self.cache = None;
+        self.habits.invalidate();
     }
     fn dates(&mut self, today: NaiveDate) -> (NaiveDate, NaiveDate) {
         if self.days != 0 {
@@ -208,6 +212,7 @@ impl Ui {
                 .when(cur.count == 0, |s| s.child(self.hint(Text::NoData.get())))
                 .child(self.hint(Text::StatsMethod.get())),
         );
+        out = out.child(self.habit_card(&mut view.habits, r, s, c, (first, last), n));
         let sums = [cur, &r.previous, &r.night];
         let cells = |name: &str, values: [String; 3]| {
             row()

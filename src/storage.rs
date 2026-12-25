@@ -129,6 +129,8 @@ pub struct Config {
     pub minimize_to_tray: bool,
     pub autostart: bool,
     pub history_days: u8,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub followed_habits: std::collections::BTreeMap<String, Vec<crate::habits::Key>>,
     pub low: u16,
     pub high: u16,
     pub period_hours: u8,
@@ -159,6 +161,7 @@ impl Default for Config {
             minimize_to_tray: false,
             autostart: false,
             history_days: 7,
+            followed_habits: Default::default(),
             low: 70,
             high: 180,
             period_hours: 6,
@@ -175,6 +178,10 @@ impl Config {
 
     pub fn normalize(&mut self) {
         self.alerts.normalize();
+        self.followed_habits.retain(|_, keys| {
+            keys.retain(|key| key.valid());
+            !keys.is_empty()
+        });
         self.widget.opacity = self.widget.opacity.min(100);
         self.widget
             .placements

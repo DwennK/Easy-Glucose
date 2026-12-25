@@ -90,6 +90,17 @@ Statistics use the active source’s local history. Check **Settings → Advance
 - Mean and coefficient of variation (100 × population standard deviation / mean) use numeric readings, one vote each. CV needs at least two readings. Sensor limits count toward time only if they establish a definite zone.
 - **Export → PDF** saves the summary, comparison, nightly and hourly statistics and daily table. **CSV** includes summary rows, selected readings, offsets and clipped intervals. A carry_in row records an interval crossing the start without disclosing the earlier value. Raw measurements and guides use mg/dL, means use the selected unit, and durations use seconds. Times are start-inclusive and end-exclusive. Both files contain health information and are saved locally without encryption.
 
+### Detected patterns
+
+In **Statistics**, expand a pattern to compare individual days (gray) with the median (blue, at least three dates at that time). Hover over a curve for its date and value. The shaded time window is the part used for the figures below the chart. **Track pattern** pins the chosen window and shows up to four rolling weeks ending on the selected date, subject to your history retention. A dash marks a missing day. A check marks a matching day for hourly patterns. The local settings store the pattern type and time window separately for each source identity and the demo. Stop tracking, clear the active history or disconnect to remove that selection.
+
+These are descriptive observations. They do not predict glucose, infer causes, trigger alerts or change the PDF and CSV exports. Only numeric intervals with at least 80% coverage of the window on a given date count. Limits and gaps interrupt episodes. Thresholds below are display heuristics and follow the app’s personal chart guides where applicable.
+
+- The analysis scans two-hour windows starting every 30 minutes within the local day. It keeps one representative per pattern type. A recurring pattern needs at least five matching days and 60% of eligible dates. Tracked and declining patterns can remain visible below this threshold.
+- Nighttime lows (00:00–06:00) and highs require 15 continuous minutes outside the relevant guide. Prolonged highs require 90 minutes. A rebound means 15 minutes below the low guide followed by 15 minutes above the high guide within the same continuous window.
+- Morning rises (05:00–10:00) and drops use a net change of at least 36 mg/dL (2 mmol/L). Wide swings span at least 72 mg/dL (4 mmol/L). Stable periods spend at least 90% of observed time in range with a span of at most 36 mg/dL.
+- The weekend comparison uses the difference between mean daily values on weekends and weekdays, with at least two weekend days, three weekdays and an absolute difference of at least 18 mg/dL (1 mmol/L). The time-in-range comparison uses a change of at least 10 percentage points across eligible days. Period comparisons for detection and trend badges require at least five eligible days and 70% of dates in each period.
+
 ## Connect a data source
 
 | Source | What you need |

@@ -59,6 +59,7 @@ impl State {
 }
 #[derive(Clone)]
 pub struct Snapshot {
+    pub habit_scope: Option<String>,
     pub generation: u64,
     pub provider: Provider,
     pub patients: Vec<Patient>,
@@ -92,6 +93,7 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            habit_scope: None,
             generation: 0,
             provider: Provider::default(),
             patients: vec![],
@@ -375,6 +377,7 @@ async fn run(
                     generation: g,
                     provider,
                     state: State::Simulation,
+                    habit_scope: Some("demo".into()),
                     readings: demo_history(Utc::now()),
                     ..Snapshot::default()
                 };
@@ -427,6 +430,7 @@ async fn run(
                         {
                             emit(&events, &ctx, Event::Notice(e));
                         }
+                        snapshot.habit_scope = Some(credentials.cache_identity());
                         persist_login = legacy;
                         legacy_history = legacy;
                         match store.load_source_cache(&credentials, config.history_days, legacy) {
@@ -569,6 +573,7 @@ async fn run(
                 let now = Utc::now();
                 snapshot.last_sync = Some(now);
                 let credentials = c.credentials();
+                snapshot.habit_scope = Some(credentials.cache_identity());
                 if persist_login || retry_cache_read.is_some() {
                     let legacy = retry_cache_read.unwrap_or(false);
                     match store.load_source_cache(&credentials, config.history_days, legacy) {

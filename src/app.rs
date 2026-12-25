@@ -264,6 +264,11 @@ impl App {
         self.send(Command::Connect(self.generation, credentials));
     }
     pub fn disconnect(&mut self) {
+        if let Some(scope) = &self.snapshot.habit_scope
+            && self.config.followed_habits.remove(scope).is_some()
+        {
+            self.mark_config();
+        }
         self.invalid_site_address = false;
         self.account_open = false;
         self.generation += 1;

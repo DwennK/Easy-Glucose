@@ -620,6 +620,9 @@ impl Ui {
                         .child(self.button(Text::Cancel.get(), false, |a| a.confirm_clear = false))
                         .child(
                             self.button(Text::DeleteReadings.get(), false, |a| {
+                                if let Some(scope) = &a.snapshot.habit_scope {
+                                    a.config.followed_habits.remove(scope);
+                                }
                                 a.send(Command::Clear);
                                 a.confirm_clear = false
                             })
