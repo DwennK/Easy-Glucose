@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icon.png" alt="" width="86"></p>
 <h1 align="center">Easy Glucose</h1>
-<p align="center">Follow your glucose in a compact desktop window, a floating widget, or the macOS menu bar.</p>
+<p align="center">Follow your glucose in a compact desktop window, a floating widget, the MacBook notch, or the macOS menu bar.</p>
 <p align="center"><a href=".github/workflows/build.yml"><img src="https://github.com/DwennK/Easy-Glucose/actions/workflows/build.yml/badge.svg" alt="Native builds and tests"></a> · Rust + GPUI · macOS and Windows · <a href="LICENSE">MIT License</a></p>
 
 <p align="center"><a href="#download">Download</a> · <a href="#try-the-demo">Try the demo</a> · <a href="#three-views">Explore the views</a> · <a href="#detected-patterns">Detected patterns</a> · <a href="#connect-a-data-source">Connect a data source</a> · <a href="#build-from-source">Build from source</a></p>
@@ -46,9 +46,20 @@ In **Settings → Alerts**, enable the events you want on this computer and choo
 
 <p align="center"><img src="docs/images/widget.png" width="320" alt="Floating GPUI widget showing a simulated reading with a trend arrow, time, change and chart."></p>
 
-**macOS menu bar.** Click the glucose value to open a compact preview. The two buttons beside the close button open the dashboard and settings. Press Esc or click outside the preview to close it.
+**macOS primary display.** Open **Settings → Display → Primary display** to choose one location. The previews use a sample reading in your selected unit.
 
-**MacBook camera notch.** On a display with a camera cutout, turn on **Settings → Display → Show glucose around the camera notch**. The reading and trend sit on either side of the camera. Hover for history, change the period or open the dashboard. A clock replaces the trend for older readings. Enabled alerts briefly expand the panel. This option is off by default and keeps the menu bar item available. The spring animation respects Reduce Motion and the battery setting.
+| Mode | With a camera notch | Without a camera notch |
+| --- | --- | --- |
+| Automatic (default) | Notch | Menu bar reading |
+| Menu bar | Menu bar reading | Menu bar reading |
+| Notch | Notch | Menu bar icon only |
+| Icon only | Menu bar icon only | Menu bar icon only |
+
+Automatic follows display changes, including closing the laptop while using an external monitor. Upgrades select Automatic if the notch was previously enabled and Menu bar otherwise. **Additional displays** controls the floating window, dashboard at startup and WidgetKit sharing where available.
+
+**Menu bar.** Choose the value alone, add the trend, or include the unit or recent change alongside the trend. Click the reading or icon for a compact preview. Press Esc or click outside to close it.
+
+**MacBook notch.** Click to open the dashboard. Hover to see history and change the period. Choose whether to show the trend, recent change and range color. Older readings always show a clock instead of the trend and change. Hover expansion and brief expansion on alerts can each be disabled independently of alerts. The animation respects Reduce Motion and the battery setting.
 
 Choose **3, 6, 12, or 24 hours** in the history chart. The dashboard, widget and menu bar preview share the selected period. Each dot is a sensor reading. Red dots fall below your low guide and amber dots rise above your high guide. Gaps in the data remain visible. Hover over a chart to inspect a reading and its time.
 
@@ -56,7 +67,7 @@ The dashboard shows the latest value and trend arrow on the left. On the right, 
 
 On Windows, turn on **Show glucose above the clock** in Display settings or the system tray menu. The translucent widget shows the latest reading, its age, and the change since the previous reading when available. Drag the reading to move it anywhere on the primary screen, including over the taskbar. The app remembers its position. Click the reading to open the graph.
 
-Right-click the macOS menu bar item or open the Windows system tray menu to access the main window, settings, and floating widget, or to quit the app.
+Right-click the notch or menu bar item on macOS, or open the Windows system tray menu to access the main window, settings, and floating widget, or to quit the app.
 
 ## Customize your floating widget
 
@@ -65,7 +76,7 @@ Open **Settings → Display**. The app remembers your widget layout. The Windows
 - **Minimal mode** shows just the value and trend arrow. Demo and stale readings remain labeled. A stale reading hides the trend arrow and change.
 - **Background opacity** adjusts the surface without fading the text. Set it to 0% and turn off blur for a completely clear background. Enabling blur on an opaque background starts at 55%. Native blur depends on macOS or Windows 11 backdrop support and system transparency settings. Without it the background keeps its selected opacity.
 - **Expand on hover** temporarily reveals the full chart and details. Moving away restores your layout. In full mode, choose the toolbar, trend, unit, measurement time, age, change and chart under **Widget contents**.
-- **Click through widget** sends clicks to the window underneath. With **Expand on hover** also enabled, native mouse events trigger layout only when the pointer crosses the widget edge. A timer is used if event registration fails. To move the widget again, turn it off in Display settings or right-click the menu bar or system tray icon and uncheck it.
+- **Click through widget** sends clicks to the window underneath. With **Expand on hover** also enabled, native mouse events trigger layout only when the pointer crosses the widget edge. A timer is used if event registration fails. To move the widget again, turn it off in Display settings or right-click the notch, menu bar item or system tray icon and uncheck it.
 - Drag near a work area edge to snap into place. With multiple displays, choose a display to restore its saved size and position, or drag to a new location. A missing display temporarily falls back to the primary one.
 - **Reduce effects on battery** is on by default. Battery power temporarily disables backdrop blur and chart halos and limits drag updates to about 30 per second. Plugging in restores your preferences. Source polling and alerts keep their normal schedules.
 

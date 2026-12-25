@@ -5,6 +5,8 @@ mod input;
 #[cfg(target_os = "macos")]
 pub(crate) mod notch;
 pub mod popover;
+#[cfg(target_os = "macos")]
+mod primary;
 mod settings;
 pub(crate) mod statistics;
 mod symbols;

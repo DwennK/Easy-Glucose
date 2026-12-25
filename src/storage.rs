@@ -1,3 +1,4 @@
+use crate::display::{MenuFormat, NotchOptions, Primary};
 use crate::i18n::Text;
 use crate::{
     core::{Limit, Reading, Unit, merge_readings},
@@ -120,7 +121,14 @@ pub struct Config {
     pub widget_open: bool,
     pub clock_widget: bool,
     pub clock_widget_position: Option<[f32; 2]>,
-    pub show_notch: bool,
+    #[serde(
+        alias = "show_notch",
+        default = "Primary::legacy",
+        deserialize_with = "Primary::migrate"
+    )]
+    pub primary_display: Primary,
+    pub menu_format: MenuFormat,
+    pub notch: NotchOptions,
     pub share_widgetkit: bool,
     pub battery_saver: bool,
     pub always_on_top: bool,
@@ -152,7 +160,9 @@ impl Default for Config {
             widget_open: false,
             clock_widget: false,
             clock_widget_position: None,
-            show_notch: false,
+            primary_display: Primary::default(),
+            menu_format: MenuFormat::default(),
+            notch: NotchOptions::default(),
             share_widgetkit: false,
             battery_saver: true,
             always_on_top: true,
@@ -476,7 +486,7 @@ mod tests {
         let mut c: Config =
             serde_json::from_str(r#"{"widget":{"blur":true,"opacity":55}}"#).unwrap();
         assert!(!c.share_widgetkit);
-        assert!(!c.show_notch);
+        assert_eq!(c.primary_display, Primary::MenuBar);
         assert!(c.reduce_effects(true));
         assert!(!c.reduce_effects(false));
         assert!(c.widget.blur);

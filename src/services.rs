@@ -138,12 +138,12 @@ pub struct Commands {
     active: tokio::sync::watch::Sender<Option<u64>>,
 }
 impl Commands {
-    pub fn send(&self, command: Command) -> Result<(), channel::error::SendError<Command>> {
+    pub fn send(&self, command: Command) -> Result<(), Box<channel::error::SendError<Command>>> {
         let generation = command.generation();
         if generation.is_some() || matches!(command, Command::Shutdown) {
             self.active.send_replace(generation);
         }
-        self.queue.send(command)
+        self.queue.send(command).map_err(Box::new)
     }
 }
 

@@ -44,6 +44,7 @@ pub(crate) struct Notch {
     alert_until: Option<Instant>,
     dismissed: bool,
     repaint: bool,
+    pub(super) menu_requested: bool,
 }
 
 impl Notch {
@@ -122,24 +123,60 @@ fn anchored(camera: Rect, size: Vec2) -> Rect {
     )
 }
 
+struct Compact {
+    value: String,
+    detail: String,
+    stale: bool,
+}
+impl Compact {
+    fn new(
+        config: &Config,
+        snapshot: &crate::services::Snapshot,
+        now: chrono::DateTime<Utc>,
+    ) -> Self {
+        let r = snapshot.readings.last();
+        let value = r.map_or_else(|| "—".to_owned(), |r| r.display(config.unit));
+        let stale = r.is_some_and(|r| r.stale(now));
+        let mut parts = Vec::new();
+        if !stale {
+            if config.notch.delta
+                && let Some((d, _)) = snapshot.current_delta(now)
+            {
+                parts.push(config.unit.delta(d));
+            }
+            if config.notch.trend {
+                parts.push(r.map_or("—", |r| r.trend.arrow()).into());
+            }
+        }
+        Self {
+            value,
+            detail: parts.join(" "),
+            stale,
+        }
+    }
+
+    fn wing(&self) -> f32 {
+        compact_width(&self.value).max(12. + self.detail.chars().count() as f32 * 9.)
+    }
+}
+
 pub(super) fn placement(m: &mut Model, delay: &mut Duration) -> Option<Rect> {
-    let Some(camera) = m.config.show_notch.then(native::camera_cutout).flatten() else {
+    let wants_notch = m.config.primary_display.resolve(true) == crate::display::Active::Notch;
+    let Some(camera) = wants_notch.then(native::camera_cutout).flatten() else {
         m.notch = Notch::default();
         return None;
     };
     let now = Instant::now();
     let reduce = m.reduce_effects() || native::reduce_motion();
     let state = &mut m.notch;
-    let reading = m.snapshot.readings.last();
-    let value = reading
-        .map(|r| r.display(m.config.unit))
-        .unwrap_or_default();
+    let reading = Compact::new(&m.config, &m.snapshot, Utc::now());
     state.cutout = camera.size();
-    let compact = state.cutout + vec2(2. * compact_width(&value), 0.);
+    let compact = state.cutout + vec2(2. * reading.wing(), 0.);
     let detail = state.cutout + vec2(250., 277.);
     let alert = state.cutout + vec2(212., 72.);
     if let Some(end) = state.alert_until {
-        if end <= now
+        if !m.config.notch.alerts
+            || end <= now
             || !matches!(&m.active_alerts, Some((g, kinds)) if *g == m.generation && !kinds.is_empty())
         {
             state.alert_until = None;
@@ -155,8 +192,14 @@ pub(super) fn placement(m: &mut Model, delay: &mut Duration) -> Option<Rect> {
             compact
         },
     );
-    let inside = native::pointer_inside(bounds).unwrap_or(state.mode == Mode::Detail);
-    let expanded = state.update_hover(inside, now, delay);
+    let expanded = if m.config.notch.hover {
+        let inside = native::pointer_inside(bounds).unwrap_or(state.mode == Mode::Detail);
+        state.update_hover(inside, now, delay)
+    } else {
+        state.hover = None;
+        state.dismissed = false;
+        false
+    };
     let (mode, target) = if state.alert_until.is_some() {
         (Mode::Alert, alert)
     } else if expanded {
@@ -178,22 +221,21 @@ pub(super) fn placement(m: &mut Model, delay: &mut Duration) -> Option<Rect> {
 
 impl Ui {
     fn compact_notch(&self, m: &Model) -> Div {
-        let r = m.snapshot.readings.last();
-        let fresh = r.filter(|r| !r.stale(Utc::now()));
-        let value = r.map_or_else(|| "—".to_owned(), |r| r.display(m.config.unit));
-        let trend = fresh.map_or("—", |r| r.trend.arrow());
-        let label = r.map_or_else(
+        let data = Compact::new(&m.config, &m.snapshot, Utc::now());
+        let label = m.snapshot.readings.last().map_or_else(
             || Text::NoReading.get().to_owned(),
             |r| {
                 format!(
-                    "{value} {} {trend} · {}",
+                    "{} {} {} · {}",
+                    data.value,
                     m.config.unit.label(),
+                    data.detail,
                     dashboard::freshness(r)
                 )
             },
         );
         let demo = m.snapshot.state == State::Simulation;
-        let wing = compact_width(&value);
+        let wing = data.wing();
         let slot = || {
             col()
                 .w(px(wing))
@@ -209,22 +251,28 @@ impl Ui {
                 .aria_label(label)
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if fresh.is_some() {
-                    self.p.text
-                } else {
+                .text_color(if data.stale || m.snapshot.readings.is_empty() {
                     self.p.secondary
+                } else if m.config.notch.color {
+                    self.p.reading(m)
+                } else {
+                    self.p.text
                 })
-                .child(value),
+                .child(data.value),
         );
-        let right = if r.is_some() && fresh.is_none() {
+        let right = if data.stale {
             slot().child(Symbol::Stale.draw(self.p.secondary, 13.))
         } else {
             slot().child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(px(if data.detail.chars().count() > 2 {
+                        13.
+                    } else {
+                        16.
+                    }))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(self.p.reading(m))
-                    .child(trend),
+                    .child(data.detail),
             )
         };
         row()
@@ -363,13 +411,76 @@ impl Ui {
                     .opacity(opacity)
                     .child(body),
             );
-        col().size_full().items_center().child(shape)
+        let left = self.model.clone();
+        let right = self.model.clone();
+        col().size_full().items_center().child(
+            shape
+                .cursor_pointer()
+                // Toolbar buttons and period controls consume their own mouse-down.
+                .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                    let mut m = left.borrow_mut();
+                    m.notch.dismiss();
+                    m.show_dashboard();
+                })
+                .on_mouse_down(MouseButton::Right, move |_, _, _| {
+                    let mut m = right.borrow_mut();
+                    if m.tray.is_some() {
+                        m.notch.menu_requested = true;
+                        m.ctx.wake();
+                    } else {
+                        m.show_dashboard();
+                        m.page = Page::Settings;
+                    }
+                }),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compact_options_are_independent_and_old_readings_always_keep_the_clock() {
+        use crate::core::{Reading, Trend, Unit};
+        let now = Utc::now();
+        let mut c = Config {
+            unit: Unit::Mgdl,
+            ..Config::default()
+        };
+        let mut s = crate::services::Snapshot::default();
+        assert_eq!(Compact::new(&c, &s, now).value, "—");
+        s.readings = vec![
+            Reading {
+                mgdl: 125,
+                measured_at: now - chrono::Duration::minutes(5),
+                trend: Trend::Flat,
+                limit: None,
+            },
+            Reading {
+                mgdl: 104,
+                measured_at: now,
+                trend: Trend::DoubleDown,
+                limit: None,
+            },
+        ];
+        for (trend, delta, detail) in [
+            (true, true, "-21 ↓↓"),
+            (true, false, "↓↓"),
+            (false, true, "-21"),
+            (false, false, ""),
+        ] {
+            c.notch.trend = trend;
+            c.notch.delta = delta;
+            let fresh = Compact::new(&c, &s, now);
+            assert_eq!(fresh.detail, detail);
+            assert!(!fresh.stale);
+            assert!(fresh.wing() >= compact_width("104"));
+            let stale = Compact::new(&c, &s, now + chrono::Duration::minutes(10));
+            assert!(stale.stale && stale.detail.is_empty());
+            assert_eq!(stale.value, "104");
+        }
+    }
+
     #[test]
     fn compact_values_leave_the_camera_free() {
         let camera = Rect::from_min_size(pos2(645.5, 0.), vec2(179., 32.));

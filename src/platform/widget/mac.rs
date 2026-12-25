@@ -314,3 +314,56 @@ pub fn camera_cutout() -> Option<Rect> {
 pub fn reduce_motion() -> bool {
     objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
+
+// Wake the scheduler even when the laptop display was previously disconnected
+// and there is no notch window to receive a visibility or resize event.
+define_class!(
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Wake]
+    struct EasyGlucoseScreens;
+
+    impl EasyGlucoseScreens {
+        #[unsafe(method(screensChanged:))]
+        fn changed(&self, _: &objc2_foundation::NSNotification) { self.ivars().wake(); }
+    }
+);
+
+pub(crate) struct ScreenMonitor(Retained<EasyGlucoseScreens>);
+impl ScreenMonitor {
+    pub fn attach(wake: &Wake) -> Option<Self> {
+        let this = EasyGlucoseScreens::alloc(MainThreadMarker::new()?).set_ivars(wake.clone());
+        // AppKit sends screen changes on the main thread. Keep the observer alive
+        // until it has been unregistered, with the selector defined above.
+        unsafe {
+            let owner: Retained<EasyGlucoseScreens> = msg_send![super(this), init];
+            objc2_foundation::NSNotificationCenter::defaultCenter()
+                .addObserver_selector_name_object(
+                    &owner,
+                    objc2::sel!(screensChanged:),
+                    Some(objc2_app_kit::NSApplicationDidChangeScreenParametersNotification),
+                    None,
+                );
+            Some(Self(owner))
+        }
+    }
+}
+impl Drop for ScreenMonitor {
+    fn drop(&mut self) {
+        // The observer is still retained here.
+        unsafe { objc2_foundation::NSNotificationCenter::defaultCenter().removeObserver(&self.0) }
+    }
+}
+
+pub fn notch_menu(menu: &tray_icon::menu::Menu) {
+    use tray_icon::menu::ContextMenu;
+    with_window(NOTCH_TITLE, |window| {
+        if let Some(view) = window.contentView() {
+            // Both the window and its installed view are retained for the
+            // synchronous AppKit menu, on the main thread.
+            unsafe {
+                menu.show_context_menu_for_nsview(Retained::as_ptr(&view).cast(), None);
+            }
+        }
+    });
+}

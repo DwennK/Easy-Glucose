@@ -118,8 +118,10 @@ impl Ui {
             Text::Sources => (Symbol::Source, 0x007aff),
             Text::Alerts => (Symbol::Alerts, 0xf0444b),
             Text::Sound => (Symbol::Sound, 0xee3566),
-            Text::Widget | Text::WidgetFields => (Symbol::Widget, 0x5856d6),
-            Text::Display | Text::AppearanceUnits => (Symbol::Display, 0x007aff),
+            Text::Widget | Text::WidgetFields | Text::Extras => (Symbol::Widget, 0x5856d6),
+            Text::PrimaryDisplay | Text::Display | Text::AppearanceUnits => {
+                (Symbol::Display, 0x007aff)
+            }
             Text::ChartGuides => (Symbol::Pulse, 0x00a182),
             Text::Updates | Text::LocalHistory => (Symbol::Download, 0x007aff),
             _ => (Symbol::Settings, 0x77777d),

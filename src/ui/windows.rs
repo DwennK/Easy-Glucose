@@ -29,7 +29,7 @@ impl Surface {
             Self::Main => m.close_dashboard(false),
             #[cfg(target_os = "macos")]
             Self::Notch => {
-                m.config.show_notch = false;
+                m.config.primary_display = crate::display::Primary::MenuBar;
                 m.mark_config();
             }
             Self::Preview => m.popover.close(Instant::now()),
@@ -256,6 +256,7 @@ fn requested(m: &mut Model) -> (Duration, Vec<Spec>) {
     }
     #[cfg(target_os = "macos")]
     if let Some(rect) = notch::placement(m, &mut delay) {
+        m.popover.close(Instant::now());
         wanted.push(Spec::floating(Surface::Notch, rect));
     }
     if m.popover.open {
@@ -304,6 +305,8 @@ pub fn run(
                 let mut notch_monitor = None;
                 let mut hover_mode = None;
                 let wake = model.borrow().ctx.clone();
+                #[cfg(target_os = "macos")]
+                let _screens = native::ScreenMonitor::attach(&wake);
                 loop {
                     let content = model.borrow().ctx.take_content();
                     let (delay, wanted) = requested(&mut model.borrow_mut());
@@ -336,6 +339,8 @@ pub fn run(
                         let _ = win.handle.update(cx, |_, w, _| w.remove_window());
                         false
                     });
+                    #[cfg(target_os = "macos")]
+                    let mut notch_ready = false;
                     for spec in wanted {
                         let surface = spec.surface;
                         if !windows.iter().any(|win| win.surface == surface) {
@@ -362,6 +367,11 @@ pub fn run(
                                         cx.update(|cx| cx.quit());
                                         return;
                                     }
+                                    #[cfg(target_os = "macos")]
+                                    if surface == Surface::Notch {
+                                        // Keep the preference and retry at the next scheduler wake.
+                                        continue;
+                                    }
                                     let mut m = model.borrow_mut();
                                     surface.close(&mut m);
                                     m.report(Text::TrayUnavailable);
@@ -386,6 +396,7 @@ pub fn run(
                             {
                                 win.placement = Some(placement);
                             }
+                            notch_ready = win.placement == Some(placement);
                             if notch_monitor.is_none() {
                                 notch_monitor =
                                     native::HoverMonitor::attach(native::NOTCH_TITLE, &wake);
@@ -481,6 +492,25 @@ pub fn run(
                                 }
                                 native::floating(surface.title(), spec.top, passthrough);
                             }
+                        }
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
+                        // Hide the status item only after the panel was successfully placed.
+                        let menu = {
+                            let mut m = model.borrow_mut();
+                            let active = m.config.primary_display.resolve(notch_ready);
+                            m.sync_tray(active);
+                            if std::mem::take(&mut m.notch.menu_requested) && notch_ready {
+                                m.tray.as_ref().map(|tray| tray.menu.clone())
+                            } else {
+                                None
+                            }
+                        };
+                        // Native menu tracking runs a nested event loop. Drop the model borrow first.
+                        if let Some(menu) = menu {
+                            native::notch_menu(&menu);
+                            wake.wake();
                         }
                     }
                     // Only fall back to polling if the native listener could not be installed.

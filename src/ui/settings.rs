@@ -323,28 +323,27 @@ impl Ui {
             }))
             .child(self.line(Text::Units, units))
             .child(self.language(m));
-        #[cfg(all(target_os = "macos", feature = "widgetkit"))]
-        let appearance = if crate::platform::widgetkit::available() {
-            appearance.child(self.switch(Text::ShareWidgetKit, c.share_widgetkit, |a| {
-                a.config.share_widgetkit = !a.config.share_widgetkit;
-            }))
-        } else {
-            appearance
-        };
         #[cfg(target_os = "macos")]
-        let appearance = if c.show_notch || crate::platform::widget::camera_cutout().is_some() {
-            appearance.child(self.switch(Text::ShowNotch, c.show_notch, |a| {
-                a.config.show_notch = !a.config.show_notch
+        let extras = self
+            .group(Text::Extras)
+            .child(self.switch(Text::ShowDashboard, !c.start_minimized, |a| {
+                a.config.start_minimized = !a.config.start_minimized
             }))
-        } else {
-            appearance
-        };
-        let mut widget = self
-            .group(Text::Widget)
             .child(self.switch(Text::ShowWidget, c.widget_open, |a| {
                 a.config.widget_open = !a.config.widget_open
+            }));
+        #[cfg(all(target_os = "macos", feature = "widgetkit"))]
+        let extras = extras.when(crate::platform::widgetkit::available(), |s| {
+            s.child(self.switch(Text::ShareWidgetKit, c.share_widgetkit, |a| {
+                a.config.share_widgetkit = !a.config.share_widgetkit;
             }))
-            .child(self.hint(Text::WidgetHint.get()));
+        });
+        let widget = self.group(Text::Widget);
+        #[cfg(windows)]
+        let widget = widget.child(self.switch(Text::ShowWidget, c.widget_open, |a| {
+            a.config.widget_open = !a.config.widget_open
+        }));
+        let mut widget = widget.child(self.hint(Text::WidgetHint.get()));
         #[cfg(windows)]
         {
             widget = widget.child(self.switch(Text::ClockWidget, c.clock_widget, |a| {
@@ -421,7 +420,10 @@ impl Ui {
             widget =
                 widget.child(self.button(Text::ResetWidget.get(), false, |a| a.reset_widget = true))
         }
-        let mut out = col().gap_3().child(appearance).child(widget);
+        let out = col().gap_3();
+        #[cfg(target_os = "macos")]
+        let out = out.child(self.primary_display(c)).child(extras);
+        let mut out = out.child(appearance).child(widget);
         if !options.minimal {
             let f = options.fields;
             let mut group = self.group(Text::WidgetFields);
@@ -551,15 +553,18 @@ impl Ui {
     fn advanced(&self, m: &Model) -> Div {
         let c = &m.config;
         let u = c.unit;
-        let start = self
-            .group(Text::Startup)
-            .child(self.switch(Text::LoginStart, c.autostart, |a| {
-                a.config.autostart = !a.config.autostart
-            }))
+        let start =
+            self.group(Text::Startup)
+                .child(self.switch(Text::LoginStart, c.autostart, |a| {
+                    a.config.autostart = !a.config.autostart
+                }));
+        #[cfg(windows)]
+        let start = start
             .child(self.switch(Text::StartHidden, c.start_minimized, |a| {
                 a.config.start_minimized = !a.config.start_minimized
             }))
-            .child(self.hint(Text::TrayHint.get()))
+            .child(self.hint(Text::TrayHint.get()));
+        let start = start
             .child(self.switch(Text::KeepRunning, c.close_to_tray, |a| {
                 a.config.close_to_tray = !a.config.close_to_tray
             }))

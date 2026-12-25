@@ -17,6 +17,8 @@ pub(super) enum Symbol {
     Alerts,
     #[cfg(target_os = "macos")]
     Stale,
+    #[cfg(target_os = "macos")]
+    Tray,
     Download,
 }
 
@@ -105,6 +107,20 @@ impl Symbol {
                         line(&[(10., 2.), (10., 13.)]);
                         line(&[(5., 8.), (10., 13.), (15., 8.)]);
                         line(&[(3., 13.), (3., 17.), (17., 17.), (17., 13.)]);
+                    }
+                    #[cfg(target_os = "macos")]
+                    Self::Tray => {
+                        line(&[
+                            (10., 2.),
+                            (17.5, 6.),
+                            (17.5, 14.),
+                            (10., 18.),
+                            (2.5, 14.),
+                            (2.5, 6.),
+                            (10., 2.),
+                        ]);
+                        line(&[(2.5, 6.), (10., 10.), (17.5, 6.)]);
+                        line(&[(10., 10.), (10., 18.)]);
                     }
                     Self::Source => {
                         pen.move_to(at(10., 1.5));

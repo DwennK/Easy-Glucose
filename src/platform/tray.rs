@@ -16,6 +16,8 @@ pub enum Action {
     Settings,
     #[cfg(target_os = "macos")]
     Popover,
+    #[cfg(target_os = "macos")]
+    Refresh,
     Quit,
 }
 pub struct Tray {
@@ -31,6 +33,10 @@ pub struct Tray {
     pub events: Receiver<Action>,
     #[cfg(target_os = "macos")]
     highlighted: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) menu: Menu,
+    #[cfg(target_os = "macos")]
+    pub(crate) refresh: MenuItem,
     last_title: String,
 }
 impl Tray {
@@ -51,10 +57,14 @@ impl Tray {
             config.widget.passthrough,
             None,
         );
+        #[cfg(target_os = "macos")]
+        let refresh = MenuItem::new(Text::Refresh.get(), false, None);
         let quit = MenuItem::new(Text::Quit.get(), true, None);
         menu.append_items(&[
             &dashboard,
             &settings,
+            #[cfg(target_os = "macos")]
+            &refresh,
             &widget,
             &passthrough,
             #[cfg(windows)]
@@ -75,7 +85,7 @@ impl Tray {
         let builder = builder.with_icon(icon);
         let icon = builder
             .with_tooltip(format!("Easy Glucose · {}", Text::NoReading.get()))
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .build()
             .map_err(|_| Text::TrayUnavailable.english())?;
         let (tx, rx) = mpsc::channel();
@@ -104,11 +114,19 @@ impl Tray {
         let wid = widget.id().clone();
         #[cfg(windows)]
         let cid = clock_item.id().clone();
+        #[cfg(target_os = "macos")]
+        let rid = refresh.id().clone();
         let qid = quit.id().clone();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             #[cfg(windows)]
             if event.id == cid {
                 let _ = tx.send(Action::ClockWidget);
+                ctx.wake();
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            if event.id == rid {
+                let _ = tx.send(Action::Refresh);
                 ctx.wake();
                 return;
             }
@@ -140,6 +158,10 @@ impl Tray {
             events: rx,
             #[cfg(target_os = "macos")]
             highlighted: false,
+            #[cfg(target_os = "macos")]
+            menu,
+            #[cfg(target_os = "macos")]
+            refresh,
             last_title: String::new(),
         })
     }
@@ -210,7 +232,28 @@ impl Tray {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    pub fn set_visible(&mut self, visible: bool) -> bool {
+        if self.icon.ns_status_item().is_some() == visible {
+            return true;
+        }
+        self.highlighted = false;
+        // Avoid briefly restoring the last reading when switching to icon-only.
+        if !visible {
+            self.update("", "Easy Glucose");
+        }
+        let changed = self.icon.set_visible(visible).is_ok();
+        if std::env::args().any(|a| a == "--diagnostics") {
+            eprintln!(
+                "diagnostic: menu bar item present={}",
+                self.icon.ns_status_item().is_some()
+            );
+        }
+        changed
+    }
     pub fn localize(&self) {
+        #[cfg(target_os = "macos")]
+        self.refresh.set_text(Text::Refresh.get());
         self.passthrough.set_text(Text::ClickThrough.get());
         self.widget_item.set_text(Text::ToggleWidget.get());
         #[cfg(windows)]

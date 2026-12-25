@@ -83,7 +83,7 @@ pub struct App {
     pub popover: ui::popover::Popover,
     pub(crate) updates: crate::updates::Updates,
     service: Service,
-    tray: Option<Tray>,
+    pub(crate) tray: Option<Tray>,
     pub(crate) generation: u64,
     dirty: Option<Instant>,
     pub(crate) notice: Option<String>,
@@ -368,7 +368,7 @@ impl App {
             match event {
                 Event::Alert(generation, kinds) if generation == self.generation => {
                     #[cfg(target_os = "macos")]
-                    if self.config.show_notch {
+                    if self.config.notch.alerts {
                         self.notch.alert(Instant::now());
                     }
                     self.active_alerts = Some((generation, kinds))
@@ -403,6 +403,8 @@ impl App {
                     self.show_dashboard();
                     self.page = Page::Settings;
                 }
+                #[cfg(target_os = "macos")]
+                Action::Refresh => self.refresh(),
                 #[cfg(target_os = "macos")]
                 Action::Popover => {
                     if let Some(position) = self
@@ -461,40 +463,56 @@ impl App {
         {
             self.show_dashboard();
         }
-        if let Some(tray) = &mut self.tray {
-            #[cfg(target_os = "macos")]
+        #[cfg(windows)]
+        self.sync_tray(crate::display::Active::MenuBar);
+        delay
+    }
+
+    pub(crate) fn sync_tray(&mut self, active: crate::display::Active) {
+        use crate::display::{Active, MenuFormat};
+        #[cfg(target_os = "macos")]
+        let can_refresh = self.can_refresh();
+        let Some(tray) = &mut self.tray else { return };
+        tray.sync_widget_checks(&self.config);
+        #[cfg(target_os = "macos")]
+        {
+            if tray.refresh.is_enabled() != can_refresh {
+                tray.refresh.set_enabled(can_refresh);
+            }
+            if !tray.set_visible(active != Active::Notch) {
+                // A failed status-item recreation must not strand a hidden app.
+                self.tray = None;
+                self.report(Text::TrayUnavailable);
+                self.show_dashboard();
+                return;
+            }
+            if active == Active::Notch {
+                return;
+            }
             tray.highlight_preview(self.popover.open);
-            tray.sync_widget_checks(&self.config);
-            let title = self
-                .snapshot
+        }
+        if active == Active::Icon {
+            tray.update("", "Easy Glucose");
+            return;
+        }
+        let now = chrono::Utc::now();
+        let unit = self.config.unit;
+        #[cfg(target_os = "macos")]
+        let format = self.config.menu_format;
+        #[cfg(windows)]
+        let format = MenuFormat::Trend;
+        let title = format.title(unit, &self.snapshot, now);
+        let tooltip = format!(
+            "Easy Glucose · {}\n{}\n{}",
+            MenuFormat::Unit.title(unit, &self.snapshot, now),
+            self.snapshot.state.label(),
+            self.snapshot
                 .readings
                 .last()
-                .map(|r| {
-                    let mut parts = vec![r.display(self.config.unit)];
-                    if r.stale(chrono::Utc::now()) {
-                        parts.push(Text::Stale.get().into());
-                    } else {
-                        parts.push(r.trend.arrow().into());
-                    }
-                    if self.snapshot.state == State::Simulation {
-                        parts.push(Text::Demo.get().into());
-                    }
-                    parts.join(" ")
-                })
-                .unwrap_or("—".into());
-            let tooltip = format!(
-                "Easy Glucose · {title} {}\n{}\n{}",
-                self.config.unit.label(),
-                self.snapshot.state.label(),
-                self.snapshot
-                    .readings
-                    .last()
-                    .map(ui::dashboard::freshness)
-                    .unwrap_or_default()
-            );
-            tray.update(&title, &tooltip);
-        }
-        delay
+                .map(ui::dashboard::freshness)
+                .unwrap_or_default()
+        );
+        tray.update(&title, &tooltip);
     }
     pub(crate) fn shutdown(&mut self) {
         self.password.zeroize();

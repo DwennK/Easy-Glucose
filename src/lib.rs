@@ -3,6 +3,7 @@ pub mod alerts;
 pub mod app;
 pub mod core;
 pub mod dexcom;
+pub mod display;
 mod habits;
 pub mod i18n;
 pub mod platform;
