@@ -80,6 +80,20 @@ struct Chart {
     dots: Vec<(f32, f32, Rgba)>,
     ticks: Vec<(f32, String)>,
 }
+#[cfg(target_os = "macos")]
+fn chart_pointer(
+    surface: Surface,
+    gpui_mouse: Option<gpui::Point<gpui::Pixels>>,
+    notch_pointer: impl FnOnce() -> Option<emath::Pos2>,
+) -> Option<gpui::Point<gpui::Pixels>> {
+    // GPUI equates hover with keyboard focus on macOS. The non-activating
+    // notch must work while another app stays key, even across a resize.
+    if surface == Surface::Notch {
+        return notch_pointer().map(|p| point(px(p.x), px(p.y)));
+    }
+    gpui_mouse
+}
+
 impl Chart {
     fn nearest(&self, time: f64) -> Option<&Reading> {
         let i = self
@@ -370,7 +384,7 @@ impl Ui {
                             .child(heading(Text::History.get()))
                             .child(self.periods(m)),
                     )
-                    .child(self.chart(m, 260., false))
+                    .child(self.chart(m, 260., Surface::Main))
                     .child(legend),
             );
         if s.state == State::Simulation {
@@ -413,9 +427,15 @@ impl Ui {
             .child(div().h(px(1.)).bg(self.p.divider))
             .child(self.summary(m, true))
             .child(self.periods(m))
-            .child(self.chart(m, 172., false))
+            .child(self.chart(m, 172., Surface::Preview))
     }
-    pub(super) fn chart(&self, m: &Model, height: f32, mini: bool) -> impl IntoElement + use<> {
+    pub(super) fn chart(
+        &self,
+        m: &Model,
+        height: f32,
+        surface: Surface,
+    ) -> impl IntoElement + use<> {
+        let mini = surface == Surface::Widget;
         let p = self.p;
         let c = &m.config;
         let hours = c.period_hours;
@@ -503,8 +523,10 @@ impl Ui {
                         )
                     }
                 }
-                let mouse = w.mouse_position();
-                let hover = if bounds.contains(&mouse) && w.is_window_hovered() {
+                let mouse = w.is_window_hovered().then(|| w.mouse_position());
+                #[cfg(target_os = "macos")]
+                let mouse = chart_pointer(surface, mouse, crate::platform::widget::notch_pointer);
+                let hover = if let Some(mouse) = mouse.filter(|p| bounds.contains(p)) {
                     let time = start as f64
                         + f64::from((mouse.x - origin.x) / px(width)) * (end - start) as f64;
                     chart.nearest(time).map(|r| (r, time))
@@ -585,6 +607,32 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn notch_hover_follows_the_live_pointer_even_without_keyboard_focus() {
+        let bounds = Bounds::new(point(px(19.), px(106.)), size(px(372.), px(138.)));
+        let stale = point(px(20.), px(110.));
+        let mouse = emath::pos2(180., 154.);
+        let hover = |surface, cached, native| {
+            chart_pointer(surface, cached, || native).filter(|p| bounds.contains(p))
+        };
+        for cached in [None, Some(stale)] {
+            assert_eq!(
+                hover(Surface::Notch, cached, Some(mouse)),
+                Some(point(px(180.), px(154.)))
+            );
+            assert_eq!(hover(Surface::Notch, cached, None), None);
+            assert_eq!(
+                hover(Surface::Notch, cached, Some(emath::pos2(180., 260.))),
+                None
+            );
+        }
+        for other in [Surface::Main, Surface::Preview, Surface::Widget] {
+            assert_eq!(hover(other, None, Some(mouse)), None);
+            assert_eq!(hover(other, Some(stale), None), Some(stale));
+        }
+    }
 
     #[test]
     fn cache_shares_geometry_and_invalidates_without_changing_hover_selection() {

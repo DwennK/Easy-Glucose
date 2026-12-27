@@ -290,6 +290,27 @@ impl Drop for HoverMonitor {
 // An external display (or mirrored mode) may have no reserved camera area.
 pub const NOTCH_TITLE: &str = "Easy Glucose · Notch";
 
+/// AppKit reports screen points from the bottom left. The borderless notch
+/// uses the whole window as its content, with GPUI's origin at the top left.
+/// Re-read the point at paint time as the panel can resize under a still mouse.
+pub(crate) fn notch_pointer() -> Option<emath::Pos2> {
+    let mtm = MainThreadMarker::new()?;
+    let mouse = NSEvent::mouseLocation();
+    let hit =
+        objc2_app_kit::NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm);
+    with_window(NOTCH_TITLE, |window| {
+        if hit != window.windowNumber() {
+            return None;
+        }
+        let local = window.convertPointFromScreen(mouse);
+        Some(pos2(
+            local.x as f32,
+            (window.frame().size.height - local.y) as f32,
+        ))
+    })
+    .flatten()
+}
+
 pub fn camera_cutout() -> Option<Rect> {
     let screens = NSScreen::screens(MainThreadMarker::new()?);
     let top = screens.firstObject()?.frame().size.height;

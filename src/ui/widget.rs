@@ -199,7 +199,7 @@ impl Ui {
                 } else {
                     0.
                 };
-            body = body.child(self.chart(m, graph, true));
+            body = body.child(self.chart(m, graph, Surface::Widget));
         }
         body
     }

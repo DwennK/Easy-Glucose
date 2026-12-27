@@ -315,7 +315,7 @@ impl Ui {
             .gap(px(6.))
             .child(head)
             .child(self.summary(m, true))
-            .child(self.chart(m, 138., false))
+            .child(self.chart(m, 138., Surface::Notch))
             .child(div().flex_1())
             .child(self.periods(m))
     }
@@ -416,6 +416,13 @@ impl Ui {
         col().size_full().items_center().child(
             shape
                 .cursor_pointer()
+                // GPUI updates cursor styles only for the active window.
+                .on_mouse_move(|event, w, _| {
+                    if !w.is_window_active() && event.pressed_button.is_none() {
+                        objc2_app_kit::NSCursor::pointingHandCursor().set();
+                    }
+                })
+                .on_mouse_exit(|_, w, _| w.refresh())
                 // Toolbar buttons and period controls consume their own mouse-down.
                 .on_mouse_down(MouseButton::Left, move |_, _, _| {
                     let mut m = left.borrow_mut();
