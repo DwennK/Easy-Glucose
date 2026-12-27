@@ -1,3 +1,5 @@
+pub(crate) mod backup;
+mod history;
 use crate::display::{MenuFormat, NotchOptions, Primary};
 use crate::i18n::Text;
 use crate::{
@@ -136,7 +138,7 @@ pub struct Config {
     pub close_to_tray: bool,
     pub minimize_to_tray: bool,
     pub autostart: bool,
-    pub history_days: u8,
+    pub history_days: u16,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub followed_habits: std::collections::BTreeMap<String, Vec<crate::habits::Key>>,
     pub low: u16,
@@ -170,7 +172,7 @@ impl Default for Config {
             close_to_tray: true,
             minimize_to_tray: false,
             autostart: false,
-            history_days: 7,
+            history_days: 90,
             followed_habits: Default::default(),
             low: 70,
             high: 180,
@@ -196,7 +198,6 @@ impl Config {
         self.widget
             .placements
             .retain(|_, p| p.offset.iter().all(|v| v.is_finite() && v.abs() < 50000.0));
-        self.history_days = self.history_days.clamp(1, 30);
         self.low = self.low.clamp(40, 200);
         self.high = self.high.clamp(self.low + 1, 400);
         if !Self::HISTORY_PERIODS.contains(&self.period_hours) {
@@ -262,72 +263,6 @@ impl Store {
         }
         atomic_json(&self.directory.join("settings.json"), c)
     }
-    pub fn load_source_cache(
-        &self,
-        credentials: &Credentials,
-        days: u8,
-        legacy_dexcom: bool,
-    ) -> Result<Vec<Reading>, String> {
-        let file = format!("readings-{}.json", credentials.provider().key());
-        let cached: Option<SourceCache> = self.read(&file)?;
-        let mut readings = match cached {
-            Some(c) if c.identity == credentials.cache_identity() => c.readings,
-            Some(_) => vec![],
-            None if legacy_dexcom && credentials.provider() == Provider::Dexcom => {
-                self.load_cache(days)?
-            }
-            None => vec![],
-        };
-        merge_readings(&mut readings, vec![], Utc::now(), days);
-        Ok(readings)
-    }
-    /// Expire on disk even if the source stays offline. Only touch the matching account.
-    pub(crate) fn prune_source_cache(
-        &self,
-        credentials: &Credentials,
-        days: u8,
-        legacy: bool,
-    ) -> Result<(), String> {
-        let cutoff = Utc::now() - chrono::Duration::days(i64::from(days.clamp(1, 30)));
-        let prune = |history: &mut Vec<Reading>| {
-            let before = history.len();
-            history.retain(|r| r.measured_at >= cutoff);
-            history.len() != before
-        };
-        let name = format!("readings-{}.json", credentials.provider().key());
-        if let Some(mut cache) = self.read::<SourceCache>(&name)?
-            && cache.identity == credentials.cache_identity()
-            && prune(&mut cache.readings)
-        {
-            atomic_json(&self.directory.join(name), &cache)?;
-        }
-        if legacy
-            && credentials.provider() == Provider::Dexcom
-            && let Some(mut readings) = self.read::<Vec<Reading>>("readings.json")?
-            && prune(&mut readings)
-        {
-            self.save_cache(&readings)?;
-        }
-        Ok(())
-    }
-    pub fn save_source_cache(
-        &self,
-        credentials: &Credentials,
-        readings: &[Reading],
-    ) -> Result<(), String> {
-        // The provider file still belongs to the last selected Libre patient.
-        if matches!(credentials, Credentials::LibreLinkUp(c) if c.patient_id.is_none()) {
-            return Ok(());
-        }
-        let file = format!("readings-{}.json", credentials.provider().key());
-        atomic_json(
-            &self.directory.join(file),
-            &SourceCache {
-                identity: credentials.cache_identity(),
-                readings: readings.to_vec(),
-            },
-        )
-    }
     fn disconnect_marker(&self, provider: Provider) -> PathBuf {
         self.directory
             .join(format!("disconnect-{}.json", provider.key()))
@@ -351,6 +286,7 @@ impl Store {
         fs::remove_file(marker).map_err(|_| Text::WriteError.english().into())
     }
     pub fn clear_source_cache(&self, provider: Provider) -> Result<(), String> {
+        self.clear_database(provider)?;
         let file = self
             .directory
             .join(format!("readings-{}.json", provider.key()));
@@ -365,7 +301,7 @@ impl Store {
         Ok(())
     }
 
-    pub fn load_cache(&self, days: u8) -> Result<Vec<Reading>, String> {
+    pub fn load_cache(&self, days: u16) -> Result<Vec<Reading>, String> {
         let mut h: Vec<Reading> = self.read("readings.json")?.unwrap_or_default();
         // This untagged file was only ever produced by the original Dexcom client.
         for reading in &mut h {
@@ -379,9 +315,6 @@ impl Store {
         }
         merge_readings(&mut h, vec![], Utc::now(), days);
         Ok(h)
-    }
-    pub fn save_cache(&self, h: &[Reading]) -> Result<(), String> {
-        atomic_json(&self.directory.join("readings.json"), h)
     }
     pub fn clear_cache(&self) -> Result<(), String> {
         match fs::remove_file(self.directory.join("readings.json")) {
@@ -429,6 +362,9 @@ impl CredentialStore for SystemCredentials {
 }
 
 fn entry(provider: Provider) -> Result<keyring::Entry, String> {
+    key_entry(provider.key())
+}
+fn key_entry(name: &str) -> Result<keyring::Entry, String> {
     // An isolated data directory also gets an isolated vault. QA never touches real logins.
     let service = if let Some(directory) = std::env::var_os("EASY_GLUCOSE_DATA_DIR") {
         use sha2::{Digest, Sha256};
@@ -439,7 +375,7 @@ fn entry(provider: Provider) -> Result<keyring::Entry, String> {
     } else {
         "ch.peaks.easy-glucose".into()
     };
-    keyring::Entry::new(&service, provider.key()).map_err(|_| Text::Keyring.english().into())
+    keyring::Entry::new(&service, name).map_err(|_| Text::Keyring.english().into())
 }
 pub fn save_credentials(c: &Credentials) -> Result<(), String> {
     let json = zeroize::Zeroizing::new(
@@ -504,7 +440,7 @@ mod tests {
         s.save_config(&c).expect("save");
         assert_eq!(s.load_config().expect("load"), c);
         let h = crate::core::demo_readings(Utc::now());
-        s.save_cache(&h).expect("cache");
+        atomic_json(&dir.path().join("readings.json"), &h).unwrap();
         assert_eq!(s.load_cache(7).expect("load"), h);
         s.clear_cache().expect("clear");
         assert!(s.load_cache(7).expect("empty").is_empty());
@@ -532,7 +468,7 @@ mod tests {
         );
     }
     #[test]
-    fn settings_are_bounded() {
+    fn guide_bounds_preserve_long_retention() {
         let mut c = Config {
             low: 400,
             high: 20,
@@ -541,7 +477,7 @@ mod tests {
             ..Config::default()
         };
         c.normalize();
-        assert_eq!((c.low, c.high, c.history_days), (200, 201, 30));
+        assert_eq!((c.low, c.high, c.history_days), (200, 201, 255));
         assert!(c.widget_position.is_none());
     }
     fn libre_credentials(person: &str) -> Credentials {
@@ -585,14 +521,188 @@ mod tests {
         }
         store.save_source_cache(&pending, &[]).unwrap();
         assert_eq!(store.load_source_cache(&a, 14, false).unwrap(), readings);
-        let raw = fs::read_to_string(dir.path().join("readings-librelinkup.json")).unwrap();
-        for secret in ["fixture@example.invalid", "fixture-password", "person-a"] {
+        let bytes = fs::read(dir.path().join("readings-librelinkup.sqlite3")).unwrap();
+        let raw = String::from_utf8_lossy(&bytes);
+        for secret in [
+            "fixture@example.invalid",
+            "fixture-password",
+            "person-a",
+            "measured_at",
+            "mgdl",
+            &a.cache_identity(),
+        ] {
             assert!(!raw.contains(secret));
         }
         store.clear_source_cache(Provider::LibreLinkUp).unwrap();
         assert!(store.load_source_cache(&a, 7, false).unwrap().is_empty());
         assert_eq!(store.load_source_cache(&ns, 7, false).unwrap(), readings);
     }
+    #[test]
+    fn ninety_days_of_minute_readings_survive_restart_and_compare_two_full_months() {
+        use chrono::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store {
+            directory: dir.path().into(),
+        };
+        let source = libre_credentials("fixture");
+        let now = Utc::now();
+        let days = store.load_config().unwrap().history_days;
+        assert_eq!(days, 90);
+        let mut readings: Vec<_> = (0..90 * 1440)
+            .rev()
+            .map(|i| Reading {
+                mgdl: 110,
+                measured_at: now - Duration::minutes(i),
+                trend: crate::core::Trend::Flat,
+                limit: None,
+            })
+            .collect();
+        merge_readings(&mut readings, vec![], now, days);
+        assert_eq!(readings.len(), 129600);
+        store.save_source_cache(&source, &readings).unwrap();
+        let last = readings.last_mut().unwrap();
+        last.mgdl = 115;
+        store
+            .sync_history(&source, &readings, now.timestamp().div_euclid(86400))
+            .unwrap();
+        let loaded = store.load_source_cache(&source, days, false).unwrap();
+        assert_eq!(loaded, readings);
+        let local = now.with_timezone(&chrono::Local);
+        let today = local.date_naive();
+        let windows = crate::statistics::Window::dates(
+            today - Duration::days(30),
+            today - Duration::days(1),
+            local,
+        );
+        let r = crate::statistics::Report::new(&loaded, windows, 70, 180);
+        assert_eq!(r.current.coverage(), Some(100.));
+        assert_eq!(r.previous.coverage(), Some(100.));
+    }
+
+    #[test]
+    fn indefinite_history_and_legacy_profile_preferences_survive_normalization() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store {
+            directory: dir.path().into(),
+        };
+        for days in [0, 7, 14, 30, 90, 183, 365, 731] {
+            store
+                .save_config(&Config {
+                    history_days: days,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(store.load_config().unwrap().history_days, days);
+        }
+        let now = Utc::now();
+        let mut h = crate::core::demo_readings(now);
+        h[0].measured_at = now - chrono::Duration::days(2000);
+        let n = h.len();
+        merge_readings(&mut h, vec![], now, 0);
+        assert_eq!(h.len(), n);
+        merge_readings(&mut h, vec![], now, 365);
+        assert_eq!(h.len(), n - 1);
+    }
+
+    #[test]
+    fn migration_requires_matching_identity_and_authenticated_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store {
+            directory: dir.path().into(),
+        };
+        let source = libre_credentials("fixture-a");
+        let legacy = dir.path().join("readings-librelinkup.json");
+        let db = dir.path().join("readings-librelinkup.sqlite3");
+        let readings = crate::core::demo_readings(Utc::now());
+        atomic_json(
+            &legacy,
+            &SourceCache {
+                identity: source.cache_identity(),
+                readings: readings.clone(),
+            },
+        )
+        .unwrap();
+        assert!(
+            store
+                .load_source_cache(&libre_credentials("fixture-b"), 90, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(legacy.exists());
+        fs::create_dir(&db).unwrap();
+        assert!(store.load_source_cache(&source, 90, false).is_err());
+        assert!(legacy.exists());
+        fs::remove_dir(&db).unwrap();
+        assert_eq!(
+            store.load_source_cache(&source, 90, false).unwrap(),
+            readings
+        );
+        assert!(!legacy.exists());
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute(
+            "UPDATE blocks SET body=zeroblob(length(body)) WHERE id!=0",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(store.load_source_cache(&source, 90, false).is_err());
+    }
+
+    #[test]
+    fn encrypted_backup_roundtrip_is_account_bound_and_preserves_live_corrections() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let store = Store {
+            directory: dir.path().into(),
+        };
+        let target = Store {
+            directory: other.path().into(),
+        };
+        let source = libre_credentials("fixture-a");
+        let mut readings = crate::core::demo_readings(Utc::now());
+        readings[0].measured_at -= chrono::Duration::days(100);
+        let mut transfer = backup::Transfer {
+            generation: 0,
+            restore: false,
+            path: dir.path().join("test.egbackup"),
+            password: "long fixture password".to_string().into(),
+        };
+        transfer.execute(&store, &source, &mut readings, 0).unwrap();
+        let bytes = fs::read(&transfer.path).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("measured_at"));
+        transfer.restore = true;
+        let mut data = Vec::new();
+        assert!(
+            transfer
+                .execute(&target, &libre_credentials("fixture-b"), &mut data, 0)
+                .is_err()
+        );
+        assert!(transfer.execute(&target, &source, &mut data, 90).is_err());
+        let pass = std::mem::replace(
+            &mut transfer.password,
+            "incorrect password".to_string().into(),
+        );
+        assert!(transfer.execute(&target, &source, &mut data, 0).is_err());
+        transfer.password = pass;
+        assert!(data.is_empty());
+        assert_eq!(other.path().read_dir().unwrap().count(), 0);
+        transfer.execute(&target, &source, &mut data, 0).unwrap();
+        assert_eq!(data, readings);
+        assert_eq!(
+            target.load_source_cache(&source, 0, false).unwrap(),
+            readings
+        );
+        data[1].mgdl = 198;
+        transfer.execute(&target, &source, &mut data, 0).unwrap();
+        assert_eq!(data[1].mgdl, 198);
+        assert_eq!(data.len(), readings.len());
+        let mut damaged = bytes;
+        damaged[25] ^= 1;
+        fs::write(&transfer.path, damaged).unwrap();
+        assert!(transfer.execute(&target, &source, &mut data, 0).is_err());
+        assert_eq!(target.load_source_cache(&source, 0, false).unwrap(), data);
+    }
+
     #[test]
     fn legacy_dexcom_migration_is_explicit_and_provider_specific() {
         let dir = tempfile::tempdir().unwrap();

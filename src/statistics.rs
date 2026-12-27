@@ -165,7 +165,7 @@ impl Report {
                 (t + Duration::seconds(3600 - i64::from(local.minute() * 60 + local.second())))
                     .min(end);
             let mut bucket = Summary {
-                elapsed: (until - t).num_milliseconds(),
+                elapsed: until.timestamp_millis() - t.timestamp_millis(),
                 ..Default::default()
             };
             // Never project through an interruption or beyond the last reading.
@@ -187,7 +187,8 @@ impl Report {
                         end: until,
                     },
                 ) {
-                    bucket.zones[zone] += (to - from).num_milliseconds();
+                    // Round shared boundaries once so adjacent fragments sum exactly.
+                    bucket.zones[zone] += to.timestamp_millis() - from.timestamp_millis();
                 }
             }
             if index == 0 {

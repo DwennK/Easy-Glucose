@@ -113,7 +113,11 @@ fn simulation_never_replaces_or_clears_the_real_cache() {
         trend: Trend::Flat,
         limit: None,
     }];
-    store.save_cache(&real).expect("cache");
+    std::fs::write(
+        dir.path().join("readings.json"),
+        serde_json::to_vec(&real).unwrap(),
+    )
+    .expect("legacy cache");
     let service = Service::start(
         store.clone(),
         Config::default(),

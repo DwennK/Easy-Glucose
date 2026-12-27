@@ -153,6 +153,8 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | event-listener | 5.4.2 | Apache-2.0 OR MIT |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
 | exr | 1.74.3 | BSD-3-Clause |
+| fallible-iterator | 0.3.0 | MIT/Apache-2.0 |
+| fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fax | 0.2.7 | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
@@ -219,6 +221,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | hash32 | 0.3.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| hashlink | 0.11.1 | MIT OR Apache-2.0 |
 | heapless | 0.9.4 | MIT OR Apache-2.0 |
 | heck | 0.4.1 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
@@ -287,6 +290,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | libloading | 0.8.9 | ISC |
 | libm | 0.2.16 | MIT |
 | libredox | 0.1.25 | MIT |
+| libsqlite3-sys | 0.36.0 | MIT |
 | linebender_resource_handle | 0.1.1 | Apache-2.0 OR MIT |
 | link-section | 0.19.5 | Apache-2.0 OR MIT |
 | linktime-proc-macro | 0.2.3 | Apache-2.0 OR MIT |
@@ -462,6 +466,8 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | rodio | 0.20.1 | MIT OR Apache-2.0 |
 | roxmltree | 0.20.0 | MIT OR Apache-2.0 |
 | roxmltree | 0.21.3 | MIT OR Apache-2.0 |
+| rsqlite-vfs | 0.1.1 | MIT |
+| rusqlite | 0.38.0 | MIT |
 | rustc-demangle | 0.1.28 | MIT/Apache-2.0 |
 | rustc-hash | 1.1.0 | Apache-2.0/MIT |
 | rustc-hash | 2.1.5 | Apache-2.0 OR MIT |
@@ -519,6 +525,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | spin | 0.10.1 | MIT |
 | spin | 0.9.9 | MIT |
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 |
+| sqlite-wasm-rs | 0.5.5 | MIT |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
 | strict-num | 0.1.1 | MIT |
@@ -601,6 +608,7 @@ Resolved packages in Cargo.lock (including build and platform-specific dependenc
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
 | uuid | 1.29.3 | Apache-2.0 OR MIT |
 | v_frame | 0.3.9 | BSD-2-Clause |
+| vcpkg | 0.2.15 | MIT/Apache-2.0 |
 | velopack | 1.2.161 | MIT |
 | version_check | 0.9.5 | MIT/Apache-2.0 |
 | vswhom | 0.1.0 | MIT |

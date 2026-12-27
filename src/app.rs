@@ -79,6 +79,8 @@ pub struct App {
     pub nightscout_auth: nightscout::Auth,
     pub last_refresh: Instant,
     pub confirm_clear: bool,
+    pub(crate) history_busy: bool,
+    pub(crate) pending_retention: Option<u16>,
     pub reset_widget: bool,
     pub popover: ui::popover::Popover,
     pub(crate) updates: crate::updates::Updates,
@@ -152,6 +154,8 @@ impl App {
             nightscout_auth: nightscout::Auth::Token,
             last_refresh: Instant::now() - Duration::from_secs(31),
             confirm_clear: false,
+            history_busy: false,
+            pending_retention: None,
             reset_widget: false,
             popover: ui::popover::Popover::default(),
             updates: crate::updates::Updates::new(),
@@ -193,6 +197,7 @@ impl App {
     }
     pub fn send(&mut self, command: Command) {
         if self.service.commands.send(command).is_err() {
+            self.history_busy = false;
             self.notice = Some(Text::ServiceStopped.english().into());
         }
     }
@@ -372,6 +377,10 @@ impl App {
                         self.notch.alert(Instant::now());
                     }
                     self.active_alerts = Some((generation, kinds))
+                }
+                Event::HistoryResult(e) => {
+                    self.history_busy = false;
+                    self.notice = Some(e);
                 }
                 Event::Notice(e) => self.notice = Some(e),
                 Event::Autostart(value) => self.config.autostart = value,

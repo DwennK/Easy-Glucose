@@ -21,16 +21,27 @@ fn parse_number(s: &str) -> Option<f64> {
 pub(super) struct Fields {
     pub login: Entity<TextInput>,
     pub password: Entity<TextInput>,
+    archive: Entity<TextInput>,
+    repeat: Entity<TextInput>,
 }
 impl Fields {
     pub fn new(cx: &mut gpui::App) -> Self {
         Self {
             login: cx.new(|cx| TextInput::new(cx, false)),
             password: cx.new(|cx| TextInput::new(cx, true)),
+            archive: cx.new(|cx| TextInput::new(cx, true)),
+            repeat: cx.new(|cx| TextInput::new(cx, true)),
+        }
+    }
+    pub(super) fn clear_archive(&self, w: &mut Window, cx: &mut gpui::App) {
+        for field in [&self.archive, &self.repeat] {
+            if !field.read(cx).value().is_empty() {
+                field.update(cx, |f, cx| f.reset(w, cx));
+            }
         }
     }
     fn clear(&self, w: &mut Window, cx: &mut gpui::App) {
-        for field in [&self.login, &self.password] {
+        for field in [&self.login, &self.password, &self.archive, &self.repeat] {
             field.update(cx, |f, cx| f.reset(w, cx));
         }
     }
@@ -104,7 +115,7 @@ impl Ui {
             0 => self.display(m),
             1 => self.sources(m, fields, compact, cx),
             3 => self.alerts(m, compact),
-            _ => self.advanced(m),
+            _ => self.advanced(m, fields, cx),
         }
     }
     fn sources(&self, m: &Model, fields: &Fields, compact: bool, cx: &mut Context<Root>) -> Div {
@@ -395,7 +406,7 @@ impl Ui {
                 options.opacity.into(),
                 1.,
                 "%",
-                |c, n| c.widget.opacity = n.round().clamp(0., 100.) as u8,
+                |a, n| a.config.widget.opacity = n.round().clamp(0., 100.) as u8,
             ))
             .child(self.switch(Text::Blur, options.blur, |a| {
                 let w = &mut a.config.widget;
@@ -452,7 +463,7 @@ impl Ui {
         value: f64,
         increment: f64,
         suffix: &str,
-        set: impl Fn(&mut Config, f64) + Copy + 'static,
+        set: impl Fn(&mut Model, f64) + Copy + 'static,
     ) -> Div {
         let id = label as usize;
         let decimals = usize::from(increment < 1.);
@@ -479,7 +490,7 @@ impl Ui {
                                 cx.stop_propagation();
                                 if let Some(n) = parse_number(field.read(cx).value()) {
                                     let mut a = model.borrow_mut();
-                                    set(&mut a.config, n);
+                                    set(&mut a, n);
                                     a.config.normalize();
                                     a.mark_config();
                                     editor.borrow_mut().take();
@@ -491,7 +502,7 @@ impl Ui {
                 .child(
                     self.control("✓", true, move |a, _, cx| {
                         if let Some(n) = parse_number(input.read(cx).value()) {
-                            set(&mut a.config, n)
+                            set(a, n)
                         }
                     })
                     .aria_label(label.get()),
@@ -504,7 +515,7 @@ impl Ui {
             let editor = self.edit.clone();
             self.segments()
                 .child(
-                    self.segment("−", false, move |a| set(&mut a.config, value - increment))
+                    self.segment("−", false, move |a| set(a, value - increment))
                         .aria_label(format!("{} −", label.get())),
                 )
                 .child(
@@ -521,7 +532,7 @@ impl Ui {
                     .min_w(px(78.)),
                 )
                 .child(
-                    self.segment("+", false, move |a| set(&mut a.config, value + increment))
+                    self.segment("+", false, move |a| set(a, value + increment))
                         .aria_label(format!("{} +", label.get())),
                 )
         };
@@ -545,12 +556,71 @@ impl Ui {
             move |c, n| {
                 let rounded = unit.round_guide(n);
                 if rounded != unit.guide_value(value) {
-                    *field(c) = unit.guide_mgdl(rounded).clamp(min, max);
+                    *field(&mut c.config) = unit.guide_mgdl(rounded).clamp(min, max);
                 }
             },
         )
     }
-    fn advanced(&self, m: &Model) -> Div {
+    fn transfers(&self, m: &Model, fields: &Fields, cx: &mut Context<Root>) -> Div {
+        let mut out = col().gap_1();
+        if m.history_busy {
+            return out.child(self.hint("…"));
+        }
+        for (label, field) in [
+            (Text::BackupHint, &fields.archive),
+            (Text::RepeatPassword, &fields.repeat),
+        ] {
+            field.update(cx, |f, _| f.label(label.get()));
+            out = out.child(self.hint(label.get())).child(field.clone());
+        }
+        let mut buttons = row().flex_wrap();
+        for (restore, label) in [(false, Text::Backup), (true, Text::RestoreBackup)] {
+            if !restore && m.snapshot.readings.is_empty() {
+                continue;
+            }
+            let fields = fields.clone();
+            buttons = buttons.child(self.control(label.get(), false, move |a, w, cx| {
+                if a.history_busy {
+                    return;
+                }
+                let password = zeroize::Zeroizing::new(fields.archive.read(cx).value().to_owned());
+                if password.chars().count() < 12 {
+                    a.report(Text::BackupHint);
+                    w.focus(&fields.archive.read(cx).focus_handle(cx), cx);
+                    return;
+                }
+                if !restore && fields.repeat.read(cx).value() != password.as_str() {
+                    a.report(Text::RepeatPassword);
+                    w.focus(&fields.repeat.read(cx).focus_handle(cx), cx);
+                    return;
+                }
+                let dialog = rfd::FileDialog::new().add_filter("Easy Glucose", &["egbackup"]);
+                let path = if restore {
+                    dialog.pick_file()
+                } else {
+                    dialog
+                        .set_file_name(format!(
+                            "Easy-Glucose-{}.egbackup",
+                            chrono::Local::now().format("%Y%m%d-%H%M%S")
+                        ))
+                        .save_file()
+                };
+                if let Some(path) = path {
+                    fields.clear_archive(w, cx);
+                    a.history_busy = true;
+                    a.send(Command::Save(a.config.clone()));
+                    a.send(Command::History(crate::storage::backup::Transfer {
+                        generation: a.generation,
+                        restore,
+                        path,
+                        password,
+                    }));
+                }
+            }));
+        }
+        out.child(buttons)
+    }
+    fn advanced(&self, m: &Model, fields: &Fields, cx: &mut Context<Root>) -> Div {
         let c = &m.config;
         let u = c.unit;
         let start =
@@ -596,21 +666,70 @@ impl Ui {
                 ),
             );
         let demo = m.snapshot.state == State::Simulation;
+        let mut options = self.segments();
+        let choose = |a: &mut Model, days: u16| {
+            let old = a.config.history_days;
+            if days != 0 && (old == 0 || old > days) {
+                a.pending_retention = Some(days);
+            } else {
+                a.pending_retention = None;
+                a.config.history_days = days;
+            }
+        };
+        for days in [7, 14, 30, 90, 183, 365, 731, 0] {
+            let label = if days == 0 {
+                Text::Unlimited.get().to_owned()
+            } else {
+                format!("{days} {}", Text::Days.get().to_lowercase())
+            };
+            options = options
+                .child(self.segment(label, c.history_days == days, move |a| choose(a, days)));
+        }
         let mut history = self
             .group(Text::LocalHistory)
-            .child(self.step(
-                Text::Retention,
-                c.history_days.into(),
-                1.,
-                Text::Days.get(),
-                |c, n| c.history_days = n.round().clamp(1., 30.) as u8,
-            ))
+            .child(if c.history_days == 0 {
+                self.line(Text::Retention, self.hint(Text::Unlimited.get()))
+            } else {
+                self.step(
+                    Text::Retention,
+                    m.pending_retention.unwrap_or(c.history_days).into(),
+                    1.,
+                    Text::Days.get(),
+                    move |a, n| choose(a, n.round().clamp(1., u16::MAX.into()) as u16),
+                )
+            })
+            .child(options)
             .child(self.hint(format!(
                 "{} · {}. {}",
                 Text::Count.get(),
                 m.snapshot.readings.len(),
-                Text::Unencrypted.get()
+                if demo {Text::DemoReadings} else {Text::Encrypted}.get()
             )));
+        if let Some(days) = m.pending_retention {
+            history = history.child(
+                row()
+                    .flex_wrap()
+                    .child(self.button(Text::Cancel.get(), false, |a| a.pending_retention = None))
+                    .child(
+                        self.button(
+                            format!(
+                                "{} > {days} {}",
+                                Text::DeleteReadings.get(),
+                                Text::Days.get().to_lowercase()
+                            ),
+                            false,
+                            move |a| {
+                                a.config.history_days = days;
+                                a.pending_retention = None;
+                            },
+                        )
+                        .text_color(self.p.red),
+                    ),
+            );
+        }
+        if !demo && m.snapshot.habit_scope.is_some() && !m.snapshot.state.needs_account() {
+            history = history.child(self.transfers(m, fields, cx));
+        }
         if m.confirm_clear {
             history = history
                 .child(if demo {
@@ -747,7 +866,7 @@ impl Ui {
                 s.minutes.into(),
                 1.,
                 Text::Minute.get(),
-                |c, n| c.alerts.minutes = n.round().clamp(5., 120.) as u16,
+                |a, n| a.config.alerts.minutes = n.round().clamp(5., 120.) as u16,
             )),
             _ => options,
         };

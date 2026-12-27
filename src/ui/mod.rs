@@ -74,6 +74,14 @@ impl Render for Root {
             counter: Cell::new(0),
             edit: self.edit.clone(),
         };
+        if let Some(fields) = &self.fields
+            && (m.page != Page::Settings
+                || m.settings_tab != 2
+                || m.snapshot.habit_scope.is_none()
+                || m.snapshot.state == State::Simulation)
+        {
+            fields.clear_archive(w, cx);
+        }
         let body = match self.surface {
             Surface::Main => ui
                 .main(
@@ -222,6 +230,7 @@ impl Ui {
                     a.page = page;
                     a.languages_open = false;
                     a.confirm_clear = false;
+                    a.pending_retention = None;
                 }));
             }
             nav = nav.child(pages).child(self.tool(
@@ -282,6 +291,7 @@ impl Ui {
                     a.settings_tab = i;
                     a.languages_open = false;
                     a.confirm_clear = false;
+                    a.pending_retention = None;
                 }));
             }
             toolbar = toolbar.child(row().w_full().justify_center().px_3().pb_3().child(tabs))

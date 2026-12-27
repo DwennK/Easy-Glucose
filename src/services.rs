@@ -115,6 +115,7 @@ pub enum Command {
     Retry,
     Refresh,
     Save(Config),
+    History(storage::backup::Transfer),
     Preview(crate::alerts::Rule),
     Clear,
     Shutdown,
@@ -151,6 +152,7 @@ pub enum Event {
     Data(Snapshot),
     Alert(u64, Vec<crate::alerts::Kind>),
     Notice(String),
+    HistoryResult(String),
     Autostart(bool),
 }
 pub struct Service {
@@ -244,7 +246,7 @@ async fn run(
     let mut provider = config.provider;
     let mut rate_limits = std::collections::HashMap::<Provider, RateLimit>::new();
     let mut persist_login = false;
-    let mut legacy_history = false;
+    let mut rewrite_history = true;
     // A failed restore must retry the same cache (including legacy Dexcom history)
     // before any live or retention write can replace it.
     let mut retry_cache_read = None;
@@ -296,7 +298,7 @@ async fn run(
             break;
         };
         if command.generation().is_some() {
-            legacy_history = false;
+            rewrite_history = true;
             retry_cache_read = None;
             monitor = crate::alerts::Monitor::default();
             playback.cancel();
@@ -308,6 +310,36 @@ async fn run(
             }
             Command::Preview(rule) => {
                 play(&mut playback, Vec::new(), vec![rule]);
+                continue;
+            }
+            Command::History(transfer) => {
+                let result = if !demo
+                    && !persist_login
+                    && retry_cache_read.is_none()
+                    && transfer.generation == snapshot.generation
+                    && *generation.borrow() == Some(snapshot.generation)
+                    && let Some(credentials) = client.as_ref().map(Client::credentials)
+                    && snapshot.habit_scope.as_deref()
+                        == Some(credentials.cache_identity().as_str())
+                    && !snapshot.state.needs_account()
+                {
+                    transfer.execute(
+                        &store,
+                        &credentials,
+                        &mut snapshot.readings,
+                        config.history_days,
+                    )
+                } else {
+                    Err(Text::HistoryError.english().into())
+                };
+                if result.is_ok() && transfer.restore {
+                    emit(&events, &ctx, Event::Data(snapshot.clone()));
+                }
+                emit(
+                    &events,
+                    &ctx,
+                    Event::HistoryResult(result.map(|t| t.english().into()).unwrap_or_else(|e| e)),
+                );
                 continue;
             }
             Command::Save(mut c) => {
@@ -347,6 +379,7 @@ async fn run(
                     && retention_changed
                     && let Some(c) = client.as_ref()
                 {
+                    rewrite_history = true;
                     merge_readings(
                         &mut snapshot.readings,
                         vec![],
@@ -425,14 +458,9 @@ async fn run(
                     .and_then(|()| vault.load(provider))
                 {
                     Ok(Some((credentials, legacy))) => {
-                        if let Err(e) =
-                            store.prune_source_cache(&credentials, config.history_days, legacy)
-                        {
-                            emit(&events, &ctx, Event::Notice(e));
-                        }
                         snapshot.habit_scope = Some(credentials.cache_identity());
                         persist_login = legacy;
-                        legacy_history = legacy;
+
                         match store.load_source_cache(&credentials, config.history_days, legacy) {
                             Ok(h) => snapshot.readings = h,
                             Err(e) => {
@@ -609,12 +637,22 @@ async fn run(
                         .collect();
                     play(&mut playback, kinds, rules);
                 }
+                let changed_from = if rewrite_history {
+                    i64::MIN
+                } else {
+                    readings
+                        .iter()
+                        .map(|r| r.measured_at.timestamp().div_euclid(86400))
+                        .min()
+                        .unwrap_or(i64::MAX)
+                };
                 merge_readings(&mut snapshot.readings, readings, now, config.history_days);
-                if !persist_login
-                    && retry_cache_read.is_none()
-                    && let Err(e) = store.save_source_cache(&credentials, &snapshot.readings)
-                {
-                    emit(&events, &ctx, Event::Notice(e));
+                if !persist_login && retry_cache_read.is_none() {
+                    let saved = store.sync_history(&credentials, &snapshot.readings, changed_from);
+                    rewrite_history = saved.is_err();
+                    if let Err(e) = saved {
+                        emit(&events, &ctx, Event::Notice(e));
+                    }
                 }
                 let delay = snapshot
                     .readings
@@ -631,20 +669,20 @@ async fn run(
             Err(error) => {
                 tracing::warn!("source_sync_failed");
                 let now = Utc::now();
-                let cutoff = now - chrono::Duration::days(i64::from(config.history_days));
+                let cutoff = crate::core::history_cutoff(now, config.history_days);
                 if snapshot
                     .readings
                     .first()
                     .is_some_and(|r| r.measured_at < cutoff)
                 {
-                    if let Err(e) = store.prune_source_cache(
-                        &c.credentials(),
-                        config.history_days,
-                        legacy_history,
-                    ) {
+                    snapshot.readings.retain(|r| r.measured_at >= cutoff);
+                    if !persist_login
+                        && retry_cache_read.is_none()
+                        && let Err(e) =
+                            store.save_source_cache(&c.credentials(), &snapshot.readings)
+                    {
+                        rewrite_history = true;
                         emit(&events, &ctx, Event::Notice(e));
-                    } else {
-                        snapshot.readings.retain(|r| r.measured_at >= cutoff);
                     }
                 }
                 if error == Error::SelectPatient {
@@ -929,7 +967,10 @@ mod tests {
         vault.save(&credentials).unwrap();
         let service = Service::start_with_credentials(
             store.clone(),
-            Config::default(),
+            Config {
+                history_days: 7,
+                ..Config::default()
+            },
             crate::app::Wake::default(),
             Box::new(vault),
         )
@@ -976,7 +1017,7 @@ mod tests {
             limit: None,
         }];
         store.save_source_cache(&credentials, &history).unwrap();
-        let path = dir.path().join("readings-nightscout.json");
+        let path = dir.path().join("readings-nightscout.sqlite3");
         let saved = dir.path().join("saved");
         std::fs::rename(&path, &saved).unwrap();
         std::fs::create_dir(&path).unwrap();

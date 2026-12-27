@@ -182,14 +182,23 @@ pub fn parse_timestamp(raw: &str) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp_millis(millis.parse().ok()?)
 }
 
+/// Zero explicitly opts into indefinite retention.
+pub(crate) fn history_cutoff(now: DateTime<Utc>, days: u16) -> DateTime<Utc> {
+    if days == 0 {
+        DateTime::UNIX_EPOCH
+    } else {
+        now - chrono::Duration::days(i64::from(days))
+    }
+}
+
 pub fn merge_readings(
     history: &mut Vec<Reading>,
     incoming: Vec<Reading>,
     now: DateTime<Utc>,
-    days: u8,
+    days: u16,
 ) {
     history.extend(incoming);
-    let cutoff = now - chrono::Duration::days(i64::from(days.clamp(1, 30)));
+    let cutoff = history_cutoff(now, days);
     history.retain(|r| r.valid(now) && r.measured_at >= cutoff);
     history.sort_by_key(|r| r.measured_at);
     history.dedup_by(|later, earlier| {
@@ -200,9 +209,6 @@ pub fn merge_readings(
             false
         }
     });
-    if history.len() > 43200 {
-        history.drain(..history.len() - 43200);
-    }
 }
 
 /// Consecutive real samples only; gaps are separate drawable segments.
@@ -263,8 +269,8 @@ pub fn recent_delta(history: &[Reading]) -> Option<(f64, i64)> {
 /// behind it so comparison and coverage can be explored without an account.
 pub(crate) fn demo_history(now: DateTime<Utc>) -> Vec<Reading> {
     let latest = demo_readings(now);
-    let mut history = Vec::with_capacity(30 * latest.len());
-    for day in (1..30).rev() {
+    let mut history = Vec::with_capacity(90 * latest.len());
+    for day in (1..90).rev() {
         for (i, sample) in latest.iter().enumerate() {
             if day % 8 == 3 && (96..132).contains(&i) {
                 continue;
