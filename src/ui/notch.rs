@@ -137,20 +137,23 @@ impl Compact {
         let r = snapshot.readings.last();
         let value = r.map_or_else(|| "—".to_owned(), |r| r.display(config.unit));
         let stale = r.is_some_and(|r| r.stale(now));
-        let mut parts = Vec::new();
+        let mut detail = String::new();
         if !stale {
             if config.notch.delta
                 && let Some((d, _)) = snapshot.current_delta(now)
             {
-                parts.push(config.unit.delta(d));
+                detail = config.unit.delta(d);
             }
             if config.notch.trend {
-                parts.push(r.map_or("—", |r| r.trend.arrow()).into());
+                if !detail.is_empty() {
+                    detail.push(' ');
+                }
+                detail.push_str(r.map_or("—", |r| r.trend.arrow()));
             }
         }
         Self {
             value,
-            detail: parts.join(" "),
+            detail,
             stale,
         }
     }

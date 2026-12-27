@@ -298,17 +298,17 @@ pub(crate) fn notch_pointer() -> Option<emath::Pos2> {
     let mouse = NSEvent::mouseLocation();
     let hit =
         objc2_app_kit::NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm);
-    with_window(NOTCH_TITLE, |window| {
-        if hit != window.windowNumber() {
-            return None;
-        }
-        let local = window.convertPointFromScreen(mouse);
-        Some(pos2(
-            local.x as f32,
-            (window.frame().size.height - local.y) as f32,
-        ))
-    })
-    .flatten()
+    // Resolve only the hit window, without walking every app window or
+    // converting their titles to Rust strings on each pointer movement.
+    let window = NSApplication::sharedApplication(mtm).windowWithWindowNumber(hit)?;
+    if window.title() != NSString::from_str(NOTCH_TITLE) {
+        return None;
+    }
+    let local = window.convertPointFromScreen(mouse);
+    Some(pos2(
+        local.x as f32,
+        (window.frame().size.height - local.y) as f32,
+    ))
 }
 
 pub fn camera_cutout() -> Option<Rect> {
