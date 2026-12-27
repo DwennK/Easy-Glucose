@@ -144,6 +144,26 @@ mod tests {
     use crate::{core::demo_history, statistics::Window};
     use chrono::{Duration, TimeZone};
     #[test]
+    fn annual_report_paginates_every_date() {
+        let now = Local.with_ymd_and_hms(2026, 12, 12, 16, 30, 0).unwrap();
+        let day = now.date_naive();
+        let r = Report::new(
+            &[],
+            Window::dates(day - Duration::days(364), day, now),
+            70,
+            180,
+        );
+        let bytes = pdf::render(&r, Unit::Mmol, true);
+        assert!(String::from_utf8_lossy(&bytes).contains("/Count 14"));
+        assert_eq!(
+            csv(&r, &[], Unit::Mmol, true)
+                .lines()
+                .filter(|l| l.starts_with("day,"))
+                .count(),
+            365
+        );
+    }
+    #[test]
     fn machine_readable_rows_and_unicode_pdf() {
         let now = Local.with_ymd_and_hms(2026, 12, 12, 16, 30, 0).unwrap();
         let day = now.date_naive();

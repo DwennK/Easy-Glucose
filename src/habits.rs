@@ -60,7 +60,13 @@ impl History {
     fn collect(r: &Report, readings: &[Reading], window: Window) -> Self {
         let mut days = BTreeMap::<NaiveDate, Vec<Sample>>::new();
         let mut skipped = None;
-        for (i, sample) in readings.iter().enumerate() {
+        let from = readings
+            .partition_point(|r| r.measured_at < window.start)
+            .saturating_sub(1);
+        for (i, sample) in readings.iter().enumerate().skip(from) {
+            if sample.measured_at >= window.end {
+                break;
+            }
             if sample.limit.is_some() {
                 continue;
             }
@@ -275,6 +281,8 @@ impl Analysis {
         let prior = History::collect(r, readings, previous);
         let start = current.start.with_timezone(&Local).date_naive();
         let count = (last - start).num_days() + 1;
+        let prior_start = previous.start.with_timezone(&Local).date_naive();
+        let prior_count = (start - prior_start).num_days();
         let period = |h: &History, key: Key, first: NaiveDate, end: NaiveDate| {
             let days =
                 h.0.range(first..=end)
@@ -296,17 +304,14 @@ impl Analysis {
             let kind = key.kind;
             let now = period(&history, key, start, last);
             enough |= now.days.len() >= 5;
-            let prev = period(
-                &prior,
-                key,
-                start - Duration::days(count),
-                start - Duration::days(1),
-            );
-            let comparable = [&now, &prev].iter().all(|p| {
-                p.days.len() >= 5
-                    && p.days.len() * 10 >= count as usize * 7
-                    && (kind != Weekend || p.weekend_delta.is_some())
-            });
+            let prev = period(&prior, key, prior_start, start - Duration::days(1));
+            let comparable = [(&now, count), (&prev, prior_count)]
+                .into_iter()
+                .all(|(p, count)| {
+                    p.days.len() >= 5
+                        && p.days.len() * 10 >= count as usize * 7
+                        && (kind != Weekend || p.weekend_delta.is_some())
+                });
             let detected = if kind == Range {
                 comparable
                     && now

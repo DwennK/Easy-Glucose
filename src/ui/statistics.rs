@@ -5,11 +5,12 @@ use crate::{
     report::{self, duration, glucose, percent},
     statistics::{Report, Summary, Window as Period},
 };
-use chrono::{Duration as Days, Local, NaiveDate, Timelike};
+use chrono::{Datelike, Duration as Days, Local, Months, NaiveDate, Timelike};
 
 pub(crate) struct View {
     habits: habits::View,
     days: i64,
+    calendar: Option<(u32, u32)>,
     custom: Option<(NaiveDate, NaiveDate)>,
     cache: Option<(u64, Report)>,
 }
@@ -18,6 +19,7 @@ impl Default for View {
         Self {
             habits: Default::default(),
             days: 7,
+            calendar: None,
             custom: None,
             cache: None,
         }
@@ -29,11 +31,20 @@ impl View {
         self.habits.invalidate();
     }
     fn dates(&mut self, today: NaiveDate) -> (NaiveDate, NaiveDate) {
+        if let Some((months, offset)) = self.calendar {
+            let start = today
+                .with_day(1)
+                .unwrap()
+                .with_month0(today.month0() / months * months)
+                .unwrap();
+            let end = start - Months::new(offset * months);
+            return (end - Months::new(months), end - Days::days(1));
+        }
         if self.days != 0 {
             return (today - Days::days(self.days - 1), today);
         }
         let (start, end) = self.custom.get_or_insert((today - Days::days(6), today));
-        *start = (*start).clamp(today - Days::days(29), today);
+        *start = (*start).clamp(today - Days::days(365), today);
         *end = (*end).clamp(*start, today);
         (*start, *end)
     }
@@ -60,22 +71,65 @@ impl Ui {
         let view = &mut m.statistics;
         let (first, last) = view.dates(today);
         let mut periods = self.segments();
-        for n in [1, 7, 14, 30, 0] {
+        for n in [1, 7, 14, 30, 90, 365, 0] {
             let title = match n {
                 1 => Text::Today.get().into(),
                 0 => Text::Custom.get().into(),
                 _ => format!("{} {}", n, Text::Days.get().to_lowercase()),
             };
-            periods =
-                periods.child(self.segment(title, n == view.days, move |a| a.statistics.days = n));
+            periods = periods.child(self.segment(
+                title,
+                view.calendar.is_none() && n == view.days,
+                move |a| {
+                    a.statistics.calendar = None;
+                    a.statistics.days = n;
+                },
+            ));
         }
         let mut header = self.card().child(row().justify_center().child(periods));
-        if view.days == 0 {
+        let mut calendar = self.segments();
+        for (months, title) in [(1, Text::Month), (3, Text::Quarter), (12, Text::Year)] {
+            calendar = calendar.child(self.segment(
+                title.get(),
+                view.calendar.is_some_and(|(span, _)| span == months),
+                move |a| a.statistics.calendar = Some((months, 0)),
+            ));
+        }
+        let mut choices = row().flex_wrap().justify_center().child(calendar);
+        if let Some((months, offset)) = view.calendar {
+            if m.snapshot
+                .readings
+                .first()
+                .is_some_and(|r| r.measured_at.with_timezone(&Local).date_naive() < first)
+            {
+                choices = choices.child(
+                    self.button("‹", false, move |a| {
+                        a.statistics.calendar = Some((months, offset + 1))
+                    })
+                    .aria_label(Text::Previous.get()),
+                );
+            }
+            choices = choices.child(self.hint(format!(
+                "{} – {}",
+                first.format("%d.%m.%Y"),
+                last.format("%d.%m.%Y")
+            )));
+            if offset > 0 {
+                choices = choices.child(
+                    self.button("›", false, move |a| {
+                        a.statistics.calendar = Some((months, offset - 1))
+                    })
+                    .aria_label((last + Days::days(1)).format("%d.%m.%Y").to_string()),
+                );
+            }
+        }
+        header = header.child(choices);
+        if view.calendar.is_none() && view.days == 0 {
             let mut dates = row().flex_wrap();
             for start in [true, false] {
                 let value = if start { first } else { last };
                 let adjust = move |a: &mut Model, dir| {
-                    let d = (value + Days::days(dir)).clamp(today - Days::days(29), today);
+                    let d = (value + Days::days(dir)).clamp(today - Days::days(365), today);
                     a.statistics.custom = Some(if start {
                         (d, last.max(d))
                     } else {
@@ -103,7 +157,10 @@ impl Ui {
             }
             header = header.child(dates)
         }
-        let windows = Period::dates(first, last, now);
+        let mut windows = Period::dates(first, last, now);
+        if let Some((months, _)) = view.calendar {
+            windows[1] = Period::dates(first - Months::new(months), first - Days::days(1), now)[0];
+        }
         let s = &m.snapshot;
         let n = s
             .readings
@@ -326,10 +383,17 @@ impl Ui {
             cal = cal.child(line)
         }
         out.child(cal).child(self.hint(format!(
-            "{} · {} {}   ·   {}",
+            "{} · {}   ·   {}",
             Text::Retention.get(),
-            if demo { 30 } else { c.history_days },
-            Text::Days.get(),
+            if !demo && c.history_days == 0 {
+                Text::Unlimited.get().to_owned()
+            } else {
+                format!(
+                    "{} {}",
+                    if demo { 90 } else { c.history_days },
+                    Text::Days.get()
+                )
+            },
             Text::SecondaryUse.get()
         )))
     }
@@ -339,14 +403,28 @@ impl Ui {
 mod tests {
     use super::{Days, NaiveDate, View};
     #[test]
-    fn a_custom_period_stays_within_the_last_thirty_local_dates() {
+    fn completed_calendar_periods_cross_year_and_leap_day() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let today = day(2024, 3, 31);
+        let mut view = View {
+            calendar: Some((1, 0)),
+            ..Default::default()
+        };
+        assert_eq!(view.dates(today), (day(2024, 2, 1), day(2024, 2, 29)));
+        view.calendar = Some((3, 0));
+        assert_eq!(view.dates(today), (day(2023, 10, 1), day(2023, 12, 31)));
+        view.calendar = Some((12, 1));
+        assert_eq!(view.dates(today), (day(2022, 1, 1), day(2022, 12, 31)));
+    }
+    #[test]
+    fn a_custom_period_stays_within_the_last_366_local_dates() {
         let day = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
         let mut view = View {
             days: 0,
-            custom: Some((day - Days::days(50), day + Days::days(4))),
+            custom: Some((day - Days::days(500), day + Days::days(4))),
             ..Default::default()
         };
-        assert_eq!(view.dates(day), (day - Days::days(29), day));
+        assert_eq!(view.dates(day), (day - Days::days(365), day));
         view.days = 1;
         assert_eq!(view.dates(day), (day, day));
     }

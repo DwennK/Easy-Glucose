@@ -78,7 +78,13 @@ impl Page {
         self.block(38., 770., 519., 1., PALE);
         self.text(38., 790., 9., 519., Text::StatsMethod.get());
         self.text(38., 809., 9., 455., Text::SecondaryUse.get());
-        self.text(530., 809., 10., 30., &format!("{page} / 2"));
+        self.text(
+            504.,
+            809.,
+            10.,
+            56.,
+            &format!("{page} / {}", 1 + r.days.len().div_ceil(30)),
+        );
     }
     fn table(&mut self, y: f32, title: &str, unit: Unit) {
         self.block(38., y - 14., 519., 20., PALE);
@@ -209,9 +215,10 @@ impl Page {
 pub(super) fn render(r: &Report, unit: Unit, demo: bool) -> Vec<u8> {
     let mut pdf = Pdf::new();
     pdf.catalog(Ref::new(1)).pages(Ref::new(2));
+    let pages = 1 + r.days.len().div_ceil(30) as i32;
     pdf.pages(Ref::new(2))
-        .kids([Ref::new(8), Ref::new(10)])
-        .count(2);
+        .kids((0..pages).map(|i| Ref::new(8 + 2 * i)))
+        .count(pages);
     let mut p = Page {
         face: ttf_parser::Face::parse(FONT, 0).expect("bundled Ubuntu font"),
         chars: Default::default(),
@@ -303,26 +310,28 @@ pub(super) fn render(r: &Report, unit: Unit, demo: bool) -> Vec<u8> {
         p.text(x + 178., y, 10., 68., &percent(s.coverage()));
     }
     p.finish_page(&mut pdf, 8);
-    p.header(r, unit, demo, 2);
-    p.text(38., 106., 15., 500., Text::Calendar.get());
-    p.table(137., Text::Days.get(), unit);
-    for (i, (date, s)) in r.days.iter().enumerate() {
-        let y = 159. + 20. * i as f32;
-        if i % 2 == 1 {
-            p.block(38., y - 13., 519., 19., PALE);
+    for (page, days) in r.days.chunks(30).enumerate() {
+        p.header(r, unit, demo, 2 + page as i32);
+        p.text(38., 106., 15., 500., Text::Calendar.get());
+        p.table(137., Text::Days.get(), unit);
+        for (i, (date, s)) in days.iter().enumerate() {
+            let y = 159. + 20. * i as f32;
+            if i % 2 == 1 {
+                p.block(38., y - 13., 519., 19., PALE);
+            }
+            if let Some(v) = s.share(1) {
+                p.block(
+                    335.,
+                    y - 12.,
+                    80.,
+                    17.,
+                    [0.92 - v as f32 * 0.004, 0.95, 0.94 - v as f32 * 0.002],
+                );
+            }
+            p.row(y, &date.format("%d.%m.%Y").to_string(), s, unit);
         }
-        if let Some(v) = s.share(1) {
-            p.block(
-                335.,
-                y - 12.,
-                80.,
-                17.,
-                [0.92 - v as f32 * 0.004, 0.95, 0.94 - v as f32 * 0.002],
-            );
-        }
-        p.row(y, &date.format("%d.%m.%Y").to_string(), s, unit);
+        p.finish_page(&mut pdf, 10 + 2 * page as i32);
     }
-    p.finish_page(&mut pdf, 10);
     p.embed(&mut pdf);
     pdf.finish()
 }

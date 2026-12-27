@@ -92,9 +92,9 @@ Check the measurement time. [macOS controls widget refreshes](https://developer.
 
 ## Statistics and exports
 
-Open **Statistics** in the dashboard toolbar. Select Today, 7, 14 or 30 calendar days including today, or choose two dates within the last 30 days. The current day ends at the time of the report. Previous period shifts both boundaries back by the selected number of calendar days, preserving the local cut-off time. Night covers 00:00–06:00 local time. Each hourly point is the average for that hour across the selected days. Hover for details. Darker calendar cells indicate more observed time in range. Gray cells and dashes mean unavailable data.
+Open **Statistics** in the dashboard toolbar. Select Today, 7, 14, 30, 90 or 365 calendar days including today, or choose two dates within the last 366 days. The current day ends at the time of the report. For these selections, Previous period shifts both boundaries back by the selected number of calendar days, preserving the local cut-off time. **Month, Quarter and Year** compare the last completed calendar period with the one before it, including months of unequal length and leap years. Use the arrows to explore older periods. Night covers 00:00–06:00 local time. Each hourly point is the average for that hour across the selected days. Hover for details. Darker calendar cells indicate more observed time in range. Gray cells and dashes mean unavailable data.
 
-Statistics use the active source’s local history. Check **Settings → Advanced** for the retention period (7 days by default, up to 30). Longer periods can contain gaps, especially for the previous period. Increasing retention cannot recover deleted readings. Demo mode includes 30 simulated days.
+Statistics use the active source’s local history. Check **Settings → Advanced** for the retention period (90 days on new installations). Longer periods can contain gaps, especially for the previous period. Increasing retention cannot recover deleted readings. Demo mode includes 90 simulated days.
 
 - The range includes both chart guides. Between consecutive samples at most 7 min 30 s apart, elapsed time is assigned to the first reading and clipped to the selected window. Longer gaps and time beyond the last reading are excluded. Sparse streams can therefore have readings but zero covered time.
 - Low, in-range and high percentages divide by the covered time. Coverage divides that time by the entire elapsed window, including gaps and missing days. Check coverage before comparing periods. This is a local estimate, not the sensor’s reported uptime.
@@ -103,7 +103,7 @@ Statistics use the active source’s local history. Check **Settings → Advance
 
 ### Detected patterns
 
-Open **Statistics → Detected patterns** just below the time-in-range summary. To try it with 30 days of fictional readings, [run the demo from source](#try-the-demo). This feature was added after v2.2.0.
+Open **Statistics → Detected patterns** just below the time-in-range summary. To try it with 90 days of fictional readings, [run the demo from source](#try-the-demo). This feature was added after v2.2.0.
 
 1. **Choose a period.** Start with **7 days** or **14 days**. Up to three patterns appear automatically. Choose **Show all** if more are available.
 2. **Expand a pattern.** Each gray curve represents one day. The blue line shows the median wherever at least three days have readings. Hover over a curve to see the date and value. The figures below the chart cover the shaded time window.
@@ -111,7 +111,7 @@ Open **Statistics → Detected patterns** just below the time-in-range summary. 
 
 For example, **Nighttime lows · 03:00–05:00 · 5 / 6 days** means that five of the six days with enough data had at least 15 consecutive minutes below your low guide in that window. If you selected seven days, one day had too little data to count.
 
-**Weekly tracking** uses the history already on this computer. To build up four weeks of history, set retention to **30 days** under **Settings → Advanced**. The default is seven days. Each account, person or site has its own tracked windows, and the demo keeps a separate list. Select **Stop tracking** to unpin a pattern. Clearing the active history or disconnecting also removes its tracked windows.
+**Weekly tracking** uses the history already on this computer. To build up four weeks of history, keep at least **30 days** under **Settings → Advanced**. Each account, person or site has its own tracked windows, and the demo keeps a separate list. Select **Stop tracking** to unpin a pattern. Clearing the active history or disconnecting also removes its tracked windows.
 
 <details>
 <summary>How Easy Glucose detects and compares patterns</summary>
@@ -143,6 +143,18 @@ Both full-day comparisons use days with at least 80% numeric coverage. The time-
 
 Easy Glucose analyzes these patterns locally. They describe past readings without inferring causes or predicting future values. They do not trigger alerts or appear in PDF or CSV exports.
 
+## Local history and encrypted backups
+
+In **Settings → Advanced → History on this computer**, choose 7, 14, 30, 90, 183, 365 or 731 days, or **Unlimited**. Click a finite duration to enter a custom number of days. Upgrading preserves your saved duration. Confirming a shorter period discards expired readings for the active source. Other sources are pruned when opened. Unlimited keeps accumulating data until you clear it or disconnect. Disk and memory use grow with history.
+
+For two complete 30-day periods, allow at least 60 days of readings. For two complete calendar years plus the current partial year, choose Unlimited. The coverage column shows how much data was actually available.
+
+The app stores readings and the account fingerprint as encrypted blocks in SQLite. Each provider's key lives in macOS Keychain or Windows Credential Manager. When the matching source opens, the app migrates its legacy JSON history and verifies the new copy before removing the original file. Older versions cannot read this format. Settings, PDF and CSV exports remain unencrypted.
+
+- **Back up** the active source's readings with a separate password of at least 12 characters. Enter it twice and choose a new file. Keep the password separately. It cannot be recovered. The file contains no login, preferences or tracked patterns. Backups are manual and limited to 512 MiB per file.
+- **Merge backup** after connecting to the same source, account and person (including the same site and access token for Nightscout). Enter the backup password once and select the .egbackup file. Local readings win at matching timestamps. If retention would exclude part of the file, increase it first. An invalid backup leaves existing readings untouched.
+- Keep an encrypted backup before moving computers. Copying SQLite alone will not transfer its key. Clearing history or disconnecting does not delete exported files or backups.
+
 ## Connect a data source
 
 | Source | What you need |
@@ -151,7 +163,7 @@ Easy Glucose analyzes these patterns locally. They describe past readings withou
 | **FreeStyle Libre · LibreLinkUp** | Use a LibreLinkUp account that has accepted a sharing invitation. If several people share data with you, choose whose readings to display. |
 | **Nightscout / Nocturne** | Enter the site’s HTTPS URL. For a private site, provide a read token. Public sites work without a token. API secret authentication is also available. |
 
-Credentials are stored in macOS Keychain or Windows Credential Manager. Easy Glucose keeps a separate local history for each source and associates it with the relevant account, person, or site. **Settings → Advanced → Clear history** removes the active source’s local readings. Your sign-in and scheduled sync are preserved. The provider may return recent readings again on the next sync. The app does not encrypt the local readings file. The Dexcom Share and LibreLinkUp connections use unofficial protocols. [How the connectors work and their limitations (in French)](docs/sources.md)
+Credentials are stored in macOS Keychain or Windows Credential Manager. Easy Glucose keeps a separate local history for each source and associates it with the relevant account, person, or site. **Settings → Advanced → Clear history** removes the active source’s local readings. Your sign-in and scheduled sync are preserved. The provider may return recent readings again on the next sync. The Dexcom Share and LibreLinkUp connections use unofficial protocols. [How the connectors work and their limitations (in French)](docs/sources.md)
 
 ## Languages and units
 
