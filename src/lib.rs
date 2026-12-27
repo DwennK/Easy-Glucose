@@ -15,3 +15,6 @@ mod statistics;
 pub mod storage;
 pub mod ui;
 mod updates;
+
+#[cfg(test)]
+mod performance;
