@@ -5,6 +5,7 @@ use crate::{
     statistics::{Report, Summary},
 };
 use chrono::Local;
+use std::sync::{Arc, mpsc};
 use std::{fmt::Write as _, io::Write as _};
 
 pub fn percent(v: Option<f64>) -> String {
@@ -24,17 +25,98 @@ pub fn duration(ms: i64) -> String {
     )
 }
 
-pub fn save(r: &Report, readings: &[Reading], unit: Unit, demo: bool, ext: &str) -> Option<Text> {
-    let date = r.windows[0]
-        .start
-        .with_timezone(&Local)
-        .format("%Y-%m-%d")
-        .to_string();
-    let suffix = ext.to_ascii_lowercase();
-    let path = rfd::FileDialog::new()
-        .add_filter(ext, &[&suffix])
-        .set_file_name(format!("Easy-Glucose-{date}.{suffix}"))
-        .save_file()?;
+pub(crate) struct Selection {
+    pub report: Arc<Report>,
+    pub history: crate::history::History,
+    pub until: chrono::DateTime<chrono::Utc>,
+    pub unit: Unit,
+    pub demo: bool,
+}
+
+pub(crate) struct Export {
+    done: mpsc::Receiver<Text>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+impl Drop for Export {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+impl Export {
+    pub fn result(&self) -> Option<Text> {
+        match self.done.try_recv() {
+            Ok(t) => Some(t),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Text::WriteError),
+        }
+    }
+    pub fn start(
+        selection: Selection,
+        ext: &'static str,
+        wake: crate::app::Wake,
+    ) -> Result<Option<Self>, ()> {
+        let date = selection.report.windows[0]
+            .start
+            .with_timezone(&Local)
+            .format("%Y-%m-%d")
+            .to_string();
+        let suffix = ext.to_ascii_lowercase();
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(ext, &[&suffix])
+            .set_file_name(format!("Easy-Glucose-{date}.{suffix}"))
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        Self::spawn(path, selection, ext, wake).map(Some)
+    }
+
+    fn spawn(
+        path: std::path::PathBuf,
+        selection: Selection,
+        ext: &'static str,
+        wake: crate::app::Wake,
+    ) -> Result<Self, ()> {
+        let (tx, done) = mpsc::channel();
+        let worker = std::thread::Builder::new()
+            .name("easy-glucose-export".into())
+            .spawn(move || {
+                let Selection {
+                    report: r,
+                    history,
+                    until,
+                    unit,
+                    demo,
+                } = selection;
+                let mut rows = Vec::new();
+                if ext == "CSV" {
+                    let w = r.windows[0];
+                    rows = history.range(
+                        w.start.timestamp() - crate::core::GAP_SECONDS,
+                        w.end.timestamp() + crate::core::GAP_SECONDS,
+                    );
+                    rows.truncate(rows.partition_point(|r| r.measured_at <= until));
+                }
+                let _ = tx.send(save(&path, &r, &rows, unit, demo, ext));
+                wake.wake();
+            })
+            .map_err(|_| ())?;
+        Ok(Self {
+            done,
+            worker: Some(worker),
+        })
+    }
+}
+fn save(
+    path: &std::path::Path,
+    r: &Report,
+    readings: &[Reading],
+    unit: Unit,
+    demo: bool,
+    ext: &str,
+) -> Text {
     let data = if ext == "PDF" {
         pdf::render(r, unit, demo)
     } else {
@@ -48,11 +130,11 @@ pub fn save(r: &Report, readings: &[Reading], unit: Unit, demo: bool, ext: &str)
         file.persist(path)?;
         Ok(())
     };
-    Some(if write().is_ok() {
+    if write().is_ok() {
         Text::Saved
     } else {
         Text::WriteError
-    })
+    }
 }
 
 // Stable, locale-independent columns. Never include credentials, names or URLs.
@@ -143,6 +225,34 @@ mod tests {
     use super::*;
     use crate::{core::demo_history, statistics::Window};
     use chrono::{Duration, TimeZone};
+    #[test]
+    fn worker_exports_exact_selection_and_finishes_before_shutdown() {
+        let temp = tempfile::tempdir().unwrap();
+        let now = Local::now();
+        let last = now.date_naive() - Duration::days(3);
+        let data = demo_history(now.to_utc());
+        let windows = Window::dates(last - Duration::days(6), last, now);
+        let report = Arc::new(Report::new(&data, windows, 70, 180));
+        let history = crate::history::History::from(data.clone());
+        for ext in ["CSV", "PDF"] {
+            let path = temp.path().join(ext);
+            let selection = Selection {
+                report: report.clone(),
+                history: history.clone(),
+                until: now.to_utc(),
+                unit: Unit::Mgdl,
+                demo: true,
+            };
+            let job = Export::spawn(path.clone(), selection, ext, Default::default()).unwrap();
+            drop(job);
+            let bytes = std::fs::read(path).unwrap();
+            if ext == "CSV" {
+                assert_eq!(bytes, csv(&report, &data, Unit::Mgdl, true).as_bytes());
+            } else {
+                assert!(bytes.starts_with(b"%PDF-"));
+            }
+        }
+    }
     #[test]
     fn annual_report_paginates_every_date() {
         let now = Local.with_ymd_and_hms(2026, 12, 12, 16, 30, 0).unwrap();

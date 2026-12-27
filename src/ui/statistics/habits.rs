@@ -1,32 +1,14 @@
 use super::*;
-use crate::{
-    habits::{Analysis, Key, Kind, Pattern, Period as Observations, Status, median},
-    services::Snapshot,
-};
+use crate::habits::{Analysis, Key, Kind, Pattern, Period as Observations, Status, median};
 use Kind::*;
 use chrono::Datelike;
 mod chart;
 
 #[derive(Default)]
 pub(super) struct View {
-    cache: Option<(CacheKey, Analysis)>,
     open: Option<Key>,
     all: bool,
 }
-#[derive(PartialEq)]
-struct CacheKey {
-    dates: (NaiveDate, NaiveDate),
-    guides: (u16, u16),
-    generation: u64,
-    count: usize,
-    followed: Vec<Key>,
-}
-impl View {
-    pub fn invalidate(&mut self) {
-        self.cache = None;
-    }
-}
-
 fn clock(t: u32) -> String {
     format!("{:02}:{:02}", t / 3600, t / 60 % 60)
 }
@@ -115,42 +97,8 @@ fn summary(pattern: &Pattern, c: &Config) -> String {
 }
 
 impl Ui {
-    pub(super) fn habit_card(
-        &self,
-        view: &mut View,
-        r: &Report,
-        s: &Snapshot,
-        c: &Config,
-        dates: (NaiveDate, NaiveDate),
-        n: usize,
-    ) -> Div {
+    pub(super) fn habit_card(&self, view: &mut View, a: &Analysis, c: &Config) -> Div {
         let p = self.p;
-        let followed = s
-            .habit_scope
-            .as_ref()
-            .and_then(|scope| c.followed_habits.get(scope))
-            .cloned()
-            .unwrap_or_default();
-        let id = CacheKey {
-            dates,
-            guides: (c.low, c.high),
-            generation: s.generation,
-            count: n,
-            followed,
-        };
-        if view.cache.as_ref().is_none_or(|(key, _)| key != &id) {
-            if view
-                .cache
-                .as_ref()
-                .is_some_and(|(old, _)| old.dates != dates || old.generation != id.generation)
-            {
-                view.open = None;
-                view.all = false;
-            }
-            let a = Analysis::new(r, &s.readings[..n], &id.followed, dates.1);
-            view.cache = Some((id, a));
-        }
-        let a = &view.cache.as_ref().unwrap().1;
         let mut card = self.card().child(
             row()
                 .child(Symbol::Statistics.draw(p.tint, 17.))

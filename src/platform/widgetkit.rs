@@ -91,12 +91,13 @@ mod tests {
             patient_name: Some("PRIVATE".into()),
             ..Default::default()
         };
-        s.readings.push(crate::core::Reading {
+        s.readings = vec![crate::core::Reading {
             measured_at: chrono::Utc::now(),
             trend: Trend::Flat,
             mgdl: 40,
             limit: Some(Limit::Below(40)),
-        });
+        }]
+        .into();
         assert!(payload(&c, &s).is_none());
         c.share_widgetkit = true;
         let r = payload(&c, &s).unwrap();

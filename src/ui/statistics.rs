@@ -1,9 +1,10 @@
+mod compute;
 mod habits;
 use super::*;
 use crate::{
     core::Unit,
     report::{self, duration, glucose, percent},
-    statistics::{Report, Summary, Window as Period},
+    statistics::{Summary, Window as Period},
 };
 use chrono::{Datelike, Duration as Days, Local, Months, NaiveDate, Timelike};
 
@@ -12,7 +13,8 @@ pub(crate) struct View {
     days: i64,
     calendar: Option<(u32, u32)>,
     custom: Option<(NaiveDate, NaiveDate)>,
-    cache: Option<(u64, Report)>,
+    cache: compute::Cache,
+    pub(crate) export: Option<report::Export>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -21,14 +23,14 @@ impl Default for View {
             days: 7,
             calendar: None,
             custom: None,
-            cache: None,
+            cache: Default::default(),
+            export: None,
         }
     }
 }
 impl View {
     pub fn invalidate(&mut self) {
-        self.cache = None;
-        self.habits.invalidate();
+        self.cache.ready = None;
     }
     fn dates(&mut self, today: NaiveDate) -> (NaiveDate, NaiveDate) {
         if let Some((months, offset)) = self.calendar {
@@ -162,44 +164,82 @@ impl Ui {
             windows[1] = Period::dates(first - Months::new(months), first - Days::days(1), now)[0];
         }
         let s = &m.snapshot;
-        let n = s
-            .readings
-            .partition_point(|r| r.measured_at <= now.to_utc());
         let c = &m.config;
         let u = c.unit;
         let demo = s.state == State::Simulation;
-        if view.cache.as_ref().is_none_or(|(g, r)| {
-            *g != s.generation || r.windows != windows || (r.low, r.high) != (c.low, c.high)
+        let request = compute::Request {
+            generation: s.generation,
+            revision: m.data_revision,
+            dates: (first, last),
+            guides: (c.low, c.high),
+            followed: s
+                .habit_scope
+                .as_ref()
+                .and_then(|scope| c.followed_habits.get(scope))
+                .cloned()
+                .unwrap_or_default(),
+            windows,
+        };
+        if view.cache.ready.as_ref().is_some_and(|v| {
+            v.request.dates != (first, last) || v.request.generation != s.generation
         }) {
-            view.cache = Some((
-                s.generation,
-                Report::new(&s.readings[..n], windows, c.low, c.high),
-            ));
+            view.habits = Default::default();
         }
-        let r = &view.cache.as_ref().unwrap().1;
+        let computed = if s.partial {
+            Ok(None)
+        } else {
+            view.cache.get(request, &s.readings, now.to_utc(), &m.ctx)
+        };
+        let computed = match computed {
+            Ok(Some(value)) => value,
+            Ok(None) => {
+                return col()
+                    .gap_3()
+                    .child(header)
+                    .child(self.hint(format!("{}…", Text::Statistics.get())));
+            }
+            Err(()) => {
+                return col()
+                    .gap_3()
+                    .child(header)
+                    .child(self.hint(Text::ServiceStopped.get()));
+            }
+        };
+        let r = &*computed.report;
+        let windows = r.windows;
         let cur = &r.current;
         let mut exports = row()
             .flex_wrap()
+            .gap_2()
             .child(self.hint(windows[0].label()))
             .when(demo, |s| s.child(self.badge(Text::Demo.get(), p.amber)))
             .child(div().flex_1())
             .child(self.hint(Text::Export.get()));
-        for ext in ["PDF", "CSV"] {
-            exports = exports.child(self.button(ext, false, move |a| {
-                if let Some((generation, report)) = &a.statistics.cache
-                    && *generation == a.snapshot.generation
-                    && report.windows == windows
-                    && let Some(msg) = report::save(
-                        report,
-                        &a.snapshot.readings[..n.min(a.snapshot.readings.len())],
-                        u,
-                        demo,
-                        ext,
-                    )
-                {
-                    a.report(msg)
-                }
-            }));
+        if view.export.is_some() {
+            exports = exports.child(self.hint("…"));
+        } else {
+            for ext in ["PDF", "CSV"] {
+                exports = exports.child(self.button(ext, false, move |a| {
+                    if a.statistics.export.is_none()
+                        && let Some(result) = &a.statistics.cache.ready
+                        && result.request.generation == a.snapshot.generation
+                        && result.request.revision == a.data_revision
+                        && result.report.windows == windows
+                    {
+                        let selection = report::Selection {
+                            report: result.report.clone(),
+                            history: a.snapshot.readings.clone(),
+                            until: result.until,
+                            unit: u,
+                            demo,
+                        };
+                        match report::Export::start(selection, ext, a.ctx.clone()) {
+                            Ok(job) => a.statistics.export = job,
+                            Err(()) => a.report(Text::WriteError),
+                        }
+                    }
+                }));
+            }
         }
         let mut out = col().gap_3().child(header.child(exports));
         let mut metrics = row().py_2();
@@ -269,7 +309,7 @@ impl Ui {
                 .when(cur.count == 0, |s| s.child(self.hint(Text::NoData.get())))
                 .child(self.hint(Text::StatsMethod.get())),
         );
-        out = out.child(self.habit_card(&mut view.habits, r, s, c, (first, last), n));
+        out = out.child(self.habit_card(&mut view.habits, &computed.analysis, c));
         let sums = [cur, &r.previous, &r.night];
         let cells = |name: &str, values: [String; 3]| {
             row()

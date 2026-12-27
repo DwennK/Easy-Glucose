@@ -5,6 +5,7 @@ pub mod core;
 pub mod dexcom;
 pub mod display;
 mod habits;
+pub mod history;
 pub mod i18n;
 pub mod platform;
 mod report;

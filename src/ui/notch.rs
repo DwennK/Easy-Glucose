@@ -469,7 +469,8 @@ mod tests {
                 trend: Trend::DoubleDown,
                 limit: None,
             },
-        ];
+        ]
+        .into();
         for (trend, delta, detail) in [
             (true, true, "-21 ↓↓"),
             (true, false, "↓↓"),

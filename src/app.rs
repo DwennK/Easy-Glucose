@@ -363,6 +363,10 @@ impl App {
         Duration::from_millis(if self.reduce_effects() { 33 } else { 16 })
     }
     pub(crate) fn tick(&mut self) -> Duration {
+        if let Some(result) = self.statistics.export.as_ref().and_then(|job| job.result()) {
+            self.statistics.export = None;
+            self.report(result);
+        }
         // Use the existing scheduler instead of introducing another wake timer.
         if Instant::now() >= self.next_power_check {
             self.on_battery = crate::platform::widget::on_battery();
@@ -392,8 +396,12 @@ impl App {
                         self.page = Page::Dashboard;
                         self.mark_config();
                     }
-                    self.statistics.invalidate();
-                    self.data_revision = self.data_revision.wrapping_add(1);
+                    if s.generation != self.snapshot.generation
+                        || !s.readings.same(&self.snapshot.readings)
+                    {
+                        self.statistics.invalidate();
+                        self.data_revision = self.data_revision.wrapping_add(1);
+                    }
                     self.snapshot = s;
                 }
                 _ => {}
@@ -527,6 +535,8 @@ impl App {
         self.password.zeroize();
         self.send(Command::Save(self.config.clone()));
         self.send(Command::Shutdown);
+        // Let an accepted file save finish its atomic rename before exiting.
+        drop(self.statistics.export.take());
     }
 }
 

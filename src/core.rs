@@ -255,12 +255,16 @@ pub fn nearest_reading(readings: &[Reading], time: f64, start: f64, end: f64) ->
 
 pub fn recent_delta(history: &[Reading]) -> Option<(f64, i64)> {
     let pair = history.get(history.len().checked_sub(2)?..)?;
-    let seconds = (pair[1].measured_at - pair[0].measured_at).num_seconds();
-    if !(45..=GAP_SECONDS).contains(&seconds) || pair.iter().any(|r| r.limit.is_some()) {
+    delta_pair(&pair[0], &pair[1])
+}
+pub(crate) fn delta_pair(previous: &Reading, current: &Reading) -> Option<(f64, i64)> {
+    let seconds = (current.measured_at - previous.measured_at).num_seconds();
+    if !(45..=GAP_SECONDS).contains(&seconds) || previous.limit.is_some() || current.limit.is_some()
+    {
         return None;
     }
     Some((
-        f64::from(pair[1].mgdl) - f64::from(pair[0].mgdl),
+        f64::from(current.mgdl) - f64::from(previous.mgdl),
         (seconds + 30) / 60,
     ))
 }

@@ -8,6 +8,7 @@ use crate::{
     sources::{Credentials, Provider},
 };
 use chrono::Utc;
+pub(crate) use history::HistoryWriter;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     fs,
@@ -560,11 +561,13 @@ mod tests {
         merge_readings(&mut readings, vec![], now, days);
         assert_eq!(readings.len(), 129600);
         store.save_source_cache(&source, &readings).unwrap();
+        let mut writer = HistoryWriter::default();
+        let mut history = crate::history::History::from(readings.clone());
+        writer.remember(&source, &history);
         let last = readings.last_mut().unwrap();
         last.mgdl = 115;
-        store
-            .sync_history(&source, &readings, now.timestamp().div_euclid(86400))
-            .unwrap();
+        history.merge(vec![last.clone()], now, days);
+        writer.sync(&store, &source, &history).unwrap();
         let loaded = store.load_source_cache(&source, days, false).unwrap();
         assert_eq!(loaded, readings);
         let local = now.with_timezone(&chrono::Local);

@@ -52,13 +52,6 @@ fn glucose_zone(reading: &Reading, config: &Config) -> Zone {
     }
 }
 
-fn visible_readings(readings: &[Reading], start: i64, end: i64) -> &[Reading] {
-    // The history is sorted by measurement time.
-    let first = readings.partition_point(|r| r.measured_at.timestamp() < start);
-    let past_last = readings.partition_point(|r| r.measured_at.timestamp() <= end);
-    &readings[first..past_last]
-}
-
 // Geometry is normalized so the dashboard, preview and widget can share one
 // entry. Screen coordinates and the tooltip are resolved at paint time.
 #[derive(PartialEq)]
@@ -113,7 +106,7 @@ pub(crate) struct ChartCache(RefCell<Option<Rc<Chart>>>);
 impl ChartCache {
     fn get(
         &self,
-        readings: &[Reading],
+        readings: &crate::history::History,
         c: &Config,
         p: Palette,
         version: (u64, u64),
@@ -133,7 +126,7 @@ impl ChartCache {
         }
         let start = now - i64::from(c.period_hours) * 3600;
         let end = now + i64::from(c.period_hours) * 54;
-        let data = visible_readings(readings, start, end).to_vec();
+        let data = readings.range(start, end);
         let floor = data
             .iter()
             .map(|r| r.mgdl as f32)
@@ -648,7 +641,8 @@ mod tests {
                 limit: None,
             })
             .collect();
-        let get = |c: &Config, p, version, t| cache.get(&readings, c, p, version, t);
+        let h: crate::history::History = readings.clone().into();
+        let get = |c: &Config, p, version, t| cache.get(&h, c, p, version, t);
         let a = get(&c, p, (0, 1), 900);
         c.unit = Unit::Mgdl;
         assert!(Rc::ptr_eq(&a, &get(&c, p, (0, 1), 929)));
@@ -714,8 +708,15 @@ mod tests {
         });
         let end = now.timestamp();
         let start = end - 3 * 3600;
-        assert!(visible_readings(&history[..1], start, end).is_empty());
-        assert_eq!(visible_readings(&history, start, end), &history[1..]);
+        assert!(
+            crate::history::History::from(history[..1].to_vec())
+                .range(start, end)
+                .is_empty()
+        );
+        assert_eq!(
+            crate::history::History::from(history.to_vec()).range(start, end),
+            &history[1..]
+        );
     }
 
     #[test]

@@ -182,16 +182,17 @@ mod tests {
             trend: crate::core::Trend::SlightUp,
             limit: None,
         };
-        s.readings.push(reading.clone());
+        s.readings = vec![reading.clone()].into();
         assert_eq!(title(MenuFormat::Delta, &s), "104 ↗");
-        s.readings.insert(
-            0,
+        s.readings = vec![
             crate::core::Reading {
                 mgdl: 97,
                 measured_at: now - chrono::Duration::minutes(5),
-                ..reading
+                ..reading.clone()
             },
-        );
+            reading,
+        ]
+        .into();
         for (format, expected) in [
             (MenuFormat::Value, "104"),
             (MenuFormat::Trend, "104 ↗"),
