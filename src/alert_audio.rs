@@ -2,7 +2,7 @@ use crate::{
     alerts::{Imported, Intensity, Kind, Rule},
     i18n::Text,
 };
-use rodio::{Decoder, OutputStream, Sink};
+use rodio::{Decoder, DeviceSinkBuilder, Player};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -84,7 +84,7 @@ pub fn import(source: &Path, directory: &Path) -> Result<Imported, Text> {
         return Err(Text::InvalidAudio);
     }
     let imported = Imported {
-        digest: format!("{:x}", Sha256::digest(&bytes)),
+        digest: hex::encode(Sha256::digest(&bytes)),
         filename: source
             .file_name()
             .ok_or(Text::InvalidAudio)?
@@ -101,8 +101,9 @@ pub fn import(source: &Path, directory: &Path) -> Result<Imported, Text> {
 }
 
 pub fn play(rule: &Rule, directory: &Path, cancelled: impl Fn() -> bool) -> Result<(), Text> {
-    let (_device, handle) = OutputStream::try_default().map_err(|_| Text::AudioError)?;
-    let sink = Sink::try_new(&handle).map_err(|_| Text::AudioError)?;
+    let mut device = DeviceSinkBuilder::open_default_sink().map_err(|_| Text::AudioError)?;
+    device.log_on_drop(false);
+    let sink = Player::connect_new(device.mixer());
     let imported = rule
         .imported
         .as_ref()
@@ -323,10 +324,16 @@ mod tests {
                 .zip(hashes)
             {
                 let audio = Decoder::new_flac(Cursor::new(g7_recording(rule.tone, level))).unwrap();
-                assert_eq!((audio.channels(), audio.sample_rate()), (2, 48_000));
-                let bytes: Vec<_> = audio.flat_map(i16::to_le_bytes).collect();
                 assert_eq!(
-                    format!("{:x}", Sha256::digest(bytes)),
+                    (audio.channels().get(), audio.sample_rate().get()),
+                    (2, 48_000)
+                );
+                // Rodio now returns normalized floats. Compare the original signed PCM.
+                let bytes: Vec<_> = audio
+                    .flat_map(|sample| ((sample * 32768.0).round() as i16).to_le_bytes())
+                    .collect();
+                assert_eq!(
+                    hex::encode(Sha256::digest(bytes)),
                     hash,
                     "{kind:?} {level:?}"
                 );

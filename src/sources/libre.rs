@@ -99,7 +99,7 @@ impl Client {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .ok_or(Error::Protocol)?;
-            self.account_id = format!("{:x}", Sha256::digest(account.as_bytes()));
+            self.account_id = hex::encode(Sha256::digest(account.as_bytes()));
             self.token = Some(Zeroizing::new(token.into()));
             return Ok(());
         }
@@ -413,10 +413,9 @@ mod tests {
                 .iter()
                 .any(|r| r.starts_with("GET /llu/connections/person-a/graph"))
         );
-        assert!(requests[1].contains(&format!(
-            "account-id: {:x}",
-            Sha256::digest(b"fixture-user")
-        )));
+        assert!(requests[1].contains(
+            "account-id: d13a96877f2e264dbb95b7932b14a1656c0a205e16d894afbad22ed33085957f"
+        ));
     }
     #[tokio::test]
     async fn version_and_region_negotiation_are_bounded() {

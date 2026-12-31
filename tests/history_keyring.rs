@@ -11,8 +11,8 @@ fn encrypted_history_with_native_keyring() {
     use sha2::{Digest, Sha256};
     let dir = tempfile::tempdir().unwrap();
     let service = format!(
-        "ch.peaks.easy-glucose.qa.{:x}",
-        Sha256::digest(dir.path().to_string_lossy().as_bytes())
+        "ch.peaks.easy-glucose.qa.{}",
+        hex::encode(Sha256::digest(dir.path().to_string_lossy().as_bytes()))
     );
     let entry = keyring::Entry::new(&service, "history-v1-nightscout").unwrap();
     assert!(matches!(entry.get_secret(), Err(keyring::Error::NoEntry)));

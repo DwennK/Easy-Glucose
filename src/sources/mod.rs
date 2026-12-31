@@ -77,7 +77,7 @@ impl Credentials {
                 });
             }
         }
-        format!("{:x}", hash.finalize())
+        hex::encode(hash.finalize())
     }
 }
 

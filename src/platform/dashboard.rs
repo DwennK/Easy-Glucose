@@ -19,7 +19,7 @@ fn activation_property(directory: &Path) -> Vec<u16> {
     for unit in path.as_os_str().encode_wide() {
         hash.update(unit.to_le_bytes());
     }
-    format!("EasyGlucose.Activate.{:x}", hash.finalize())
+    format!("EasyGlucose.Activate.{}", hex::encode(hash.finalize()))
         .encode_utf16()
         .chain([0])
         .collect()

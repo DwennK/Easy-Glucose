@@ -69,7 +69,7 @@ impl Client {
                 Auth::Token => request.query(&[("token", self.credentials.token.as_str())]),
                 Auth::ApiSecret => request.header(
                     "api-secret",
-                    format!("{:x}", Sha1::digest(self.credentials.token.as_bytes())),
+                    hex::encode(Sha1::digest(self.credentials.token.as_bytes())),
                 ),
             };
         }
@@ -276,9 +276,10 @@ mod tests {
             assert!(request.starts_with("GET /cgm/api/v1/entries/sgv.json?"));
             assert!(request.contains("count=2000"));
             if auth == Auth::ApiSecret {
-                assert!(
-                    request.contains(&format!("api-secret: {:x}", Sha1::digest(token.as_bytes())))
-                );
+                assert!(request.contains(&format!(
+                    "api-secret: {}",
+                    hex::encode(Sha1::digest(token.as_bytes()))
+                )));
                 assert!(!request.contains(token));
             } else if !token.is_empty() {
                 assert!(request.contains("token=noc_fixture%2B%2Ftoken"));

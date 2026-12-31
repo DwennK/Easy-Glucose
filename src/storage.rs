@@ -370,8 +370,8 @@ fn key_entry(name: &str) -> Result<keyring::Entry, String> {
     let service = if let Some(directory) = std::env::var_os("EASY_GLUCOSE_DATA_DIR") {
         use sha2::{Digest, Sha256};
         format!(
-            "ch.peaks.easy-glucose.qa.{:x}",
-            Sha256::digest(directory.to_string_lossy().as_bytes())
+            "ch.peaks.easy-glucose.qa.{}",
+            hex::encode(Sha256::digest(directory.to_string_lossy().as_bytes()))
         )
     } else {
         "ch.peaks.easy-glucose".into()

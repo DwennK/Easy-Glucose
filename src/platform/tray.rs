@@ -117,7 +117,7 @@ impl Tray {
         #[cfg(target_os = "macos")]
         let rid = refresh.id().clone();
         let qid = quit.id().clone();
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             #[cfg(windows)]
             if event.id == cid {
                 let _ = tx.send(Action::ClockWidget);
@@ -147,7 +147,7 @@ impl Tray {
                 let _ = tx.send(action);
                 ctx.wake();
             }
-        }));
+        })));
         Ok(Self {
             icon,
             items: [dashboard, settings, quit],
@@ -285,7 +285,8 @@ pub fn icon_rgba(size: u32, monochrome: bool) -> Vec<u8> {
     } else {
         include_bytes!("../../assets/app-icon.svg")
     };
-    let tree = resvg::usvg::Tree::from_data(svg, &Default::default()).expect("bundled SVG");
+    let tree = resvg::usvg::Tree::from_data(svg, &Default::default(), &Default::default())
+        .expect("bundled SVG");
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).expect("icon dimensions");
     let scale = size as f32 / tree.size().width();
     resvg::render(
