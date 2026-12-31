@@ -71,7 +71,10 @@ impl Summary {
         }
     }
     pub fn mean(&self) -> Option<f64> {
-        (self.numeric > 0).then(|| self.sum / self.numeric as f64)
+        if self.numeric == 0 {
+            return None;
+        }
+        Some(self.sum / self.numeric as f64)
     }
     pub fn cv(&self) -> Option<f64> {
         let mean = self.mean()?;
@@ -91,7 +94,10 @@ impl Summary {
     }
 }
 fn ratio(n: i64, d: i64) -> Option<f64> {
-    (d > 0).then(|| 100.0 * n as f64 / d as f64)
+    if d <= 0 {
+        return None;
+    }
+    Some(100.0 * n as f64 / d as f64)
 }
 
 fn classify(r: &Reading, low: u16, high: u16) -> Option<usize> {

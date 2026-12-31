@@ -21,11 +21,10 @@ jobs:
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     env:
-      RUSTUP_TOOLCHAIN: '1.100.1'
       MACOSX_DEPLOYMENT_TARGET: '12.0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
           components: rustfmt, clippy
@@ -43,13 +42,13 @@ jobs:
           swiftc -parse-as-library -application-extension Shared.swift ReadingWidget.swift -o "$RUNNER_TEMP/ReadingWidget"
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - run: python scripts/licenses.py
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
-      - run: dotnet tool install --global vpk --version 1.2.161
+          dotnet-version: '10.0.x'
+      - run: dotnet tool install --global vpk --version 1.2.161 --allow-roll-forward
       - run: python scripts/package.py --target ${{ matrix.target }} --updates
       - run: python scripts/test_update.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Easy-Glucose-${{ matrix.target }}
           path: dist/publish/*
@@ -62,7 +61,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true

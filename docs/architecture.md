@@ -22,7 +22,7 @@ Le protocole Share est non officiel et ne constitue pas l’API développeur Dex
 - `ui` : thème partagé, composants SVG, dashboard, assistant initial, paramètres et viewport du widget.
 - `platform` : tray natif et démarrage automatique. Sur macOS, clic gauche → aperçu GPUI transitoire, ancré sous le NSStatusItem avec les coordonnées logiques de son écran et borné à sa zone visible ; clic droit → menu natif. Échap et perte de focus ferment l’aperçu. La période est partagée entre le tableau de bord, le widget et l’aperçu. Pas de manipulation interne du shell.
 
-GPUI 0.3.0 et gpui_platform gèrent les fenêtres et le rendu avec Rust 1.100.1. Le rendu utilise Metal sur macOS et DirectX sur Windows. Les surfaces partagent le modèle de l’application. Les services signalent leurs changements par un canal de capacité un pour regrouper les notifications en attente. Les menus natifs utilisent tray-icon.
+GPUI 0.3.0 et gpui_platform gèrent les fenêtres et le rendu avec le canal stable de Rust. Le rendu utilise Metal sur macOS et DirectX sur Windows. Les surfaces partagent le modèle de l’application. Les services signalent leurs changements par un canal de capacité un pour regrouper les notifications en attente. Les menus natifs utilisent tray-icon.
 
 ## Exactitude et confidentialité
 

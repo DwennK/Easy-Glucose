@@ -173,7 +173,7 @@ The interface uses your system language by default. You can change it on the wel
 
 ## Build from source
 
-The project pins Rust 1.100.1 via rustup. On macOS, install the Xcode Command Line Tools. GPUI compiles Metal shaders at runtime. On Windows, install Visual Studio Build Tools with C++ and the Windows SDK including `fxc.exe`. Python 3 is only required for packaging.
+The project follows stable Rust via rustup. Run `rustup update stable` to match CI. On macOS, install the Xcode Command Line Tools. GPUI compiles Metal shaders at runtime. On Windows, install Visual Studio Build Tools with C++ and the Windows SDK including `fxc.exe`. Python 3 is only required for packaging.
 
 ```sh
 cargo fmt --check
