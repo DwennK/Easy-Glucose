@@ -46,7 +46,11 @@ impl Client {
         if let Some(base) = &self.base_override {
             return base.clone();
         }
-        format!("https://api-{}.libreview.io", self.region)
+        match self.region.as_str() {
+            "cn" => "https://api-cn.myfreestyle.cn".into(),
+            "ru" => "https://api.libreview.ru".into(),
+            region => format!("https://api-{region}.libreview.io"),
+        }
     }
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
         let mut request = self
@@ -70,22 +74,34 @@ impl Client {
             let response = self.request(reqwest::Method::POST, "/llu/auth/login")
                 .json(&json!({"email": self.credentials.username, "password": *self.credentials.password}))
                 .send().await.map_err(|_| Error::Network)?;
-            let value = json_response(response).await?;
+            // Abbott also sends minimum-version challenges with HTTP 403.
+            // Never accept a login or a regional redirect from a forbidden response.
+            let value = if response.status() == reqwest::StatusCode::FORBIDDEN {
+                match super::json_body(response).await {
+                    Ok(body) if body["status"].as_i64() == Some(920) => body,
+                    Err(Error::Network) => return Err(Error::Network),
+                    _ => return Err(Error::Credentials),
+                }
+            } else {
+                json_response(response).await?
+            };
             let data = &value["data"];
             if value["status"].as_i64() == Some(920) {
                 let version = data["minimumVersion"]
                     .as_str()
                     .filter(|s| {
-                        !s.is_empty()
-                            && s.len() <= 24
-                            && s.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                        s.len() <= 24
+                            && *s != self.version
+                            && s.split('.').all(|part| {
+                                !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
+                            })
                     })
                     .ok_or(Error::Protocol)?;
                 self.version = version.into();
                 continue;
             }
             if data["redirect"].as_bool() == Some(true) {
-                // A server-provided region can only select an Abbott subdomain, never an arbitrary host.
+                // Only a region code is accepted. The client chooses the domain.
                 self.region =
                     validate_region(data["region"].as_str().ok_or(Error::Protocol)?)?.into();
                 continue;
@@ -416,6 +432,57 @@ mod tests {
         assert!(requests[1].contains(
             "account-id: d13a96877f2e264dbb95b7932b14a1656c0a205e16d894afbad22ed33085957f"
         ));
+    }
+    #[tokio::test]
+    async fn forbidden_version_challenge_is_not_a_password_failure() {
+        let challenge = json!({"status":920,"data":{"minimumVersion":"5.0.1"}});
+        let (base, server) = super::super::test_support::server(vec![
+            (403, challenge),
+            (200, login()),
+            (200, json!({"status":0,"data":[{"patientId":"person-a"}]})),
+            (200, graph("person-a")),
+        ])
+        .await;
+        let mut client = Client::new(credentials()).unwrap();
+        client.base_override = Some(base);
+        assert_eq!(client.fetch().await.unwrap()[0].mgdl, 123);
+        let requests = server.await.unwrap();
+        assert!(requests[1..].iter().all(|r| r.contains("version: 5.0.1")));
+        assert!(requests[0].contains(concat!(
+            "user-agent: EasyGlucose/",
+            env!("CARGO_PKG_VERSION")
+        )));
+
+        for (body, expected) in [
+            (json!({"status":2}), Error::Credentials),
+            (login(), Error::Credentials),
+            (
+                json!({"status":920,"data":{"minimumVersion":"4.16.0"}}),
+                Error::Protocol,
+            ),
+            (
+                json!({"status":920,"data":{"minimumVersion":"bad"}}),
+                Error::Protocol,
+            ),
+        ] {
+            let (base, server) = super::super::test_support::server(vec![(403, body)]).await;
+            let mut client = Client::new(credentials()).unwrap();
+            client.base_override = Some(base);
+            assert_eq!(client.fetch().await, Err(expected));
+            assert_eq!(server.await.unwrap().len(), 1);
+        }
+    }
+    #[test]
+    fn regional_hosts_are_selected_locally() {
+        let mut client = Client::new(credentials()).unwrap();
+        for (region, url) in [
+            ("eu2", "https://api-eu2.libreview.io"),
+            ("cn", "https://api-cn.myfreestyle.cn"),
+            ("ru", "https://api.libreview.ru"),
+        ] {
+            client.region = validate_region(region).unwrap().into();
+            assert_eq!(client.base(), url);
+        }
     }
     #[tokio::test]
     async fn version_and_region_negotiation_are_bounded() {

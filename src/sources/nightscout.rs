@@ -66,6 +66,9 @@ impl Client {
             .query(&[("count", "2000"), ("find[date][$gte]", since.as_str())]);
         if !self.credentials.token.is_empty() {
             request = match self.credentials.auth {
+                Auth::Token if self.credentials.token.starts_with("noc_") => {
+                    request.bearer_auth(self.credentials.token.as_str())
+                }
                 Auth::Token => request.query(&[("token", self.credentials.token.as_str())]),
                 Auth::ApiSecret => request.header(
                     "api-secret",
@@ -261,6 +264,7 @@ mod tests {
     async fn token_secret_and_public_access_only_issue_get_requests() {
         for (auth, token) in [
             (Auth::Token, "noc_fixture+/token"),
+            (Auth::Token, "fixture+/token"),
             (Auth::ApiSecret, "fixture-api-secret"),
             (Auth::Token, ""),
         ] {
@@ -281,8 +285,13 @@ mod tests {
                     hex::encode(Sha1::digest(token.as_bytes()))
                 )));
                 assert!(!request.contains(token));
+            } else if token.starts_with("noc_") {
+                assert!(request.contains("authorization: Bearer noc_fixture+/token\r\n"));
+                assert!(!request.contains("token="));
+                assert!(!request.lines().next().unwrap().contains("noc_"));
             } else if !token.is_empty() {
-                assert!(request.contains("token=noc_fixture%2B%2Ftoken"));
+                assert!(request.contains("token=fixture%2B%2Ftoken"));
+                assert!(!request.contains("authorization:"));
             } else {
                 assert!(!request.contains("token="));
             }

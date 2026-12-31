@@ -3,7 +3,6 @@ use crate::i18n::Text;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::time::Duration;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,17 +53,10 @@ pub struct Client {
 }
 impl Client {
     pub fn new(credentials: Credentials) -> Result<Self, Error> {
-        let http = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(20))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent("EasyGlucose/0.1")
-            .build()
-            .map_err(|_| Error::Network)?;
         Ok(Self {
             base: credentials.region.base_url().into(),
             credentials,
-            http,
+            http: crate::sources::http_client()?,
             session: None,
         })
     }
@@ -102,6 +94,15 @@ impl Client {
             }
         })?;
         if let Some(code) = value.get("Code").and_then(Value::as_str) {
+            // Only these login failures require user intervention. Other SSO errors can be transient.
+            if code == "SSO_InternalError"
+                && value["Message"].as_str().is_some_and(|message| {
+                    message.contains("Cannot Authenticate by AccountName")
+                        || message.contains("Cannot Authenticate by AccountId")
+                })
+            {
+                return Err(Error::Credentials);
+            }
             return Err(Error::from_code(code, status));
         }
         if !(200..300).contains(&status) {
@@ -235,6 +236,33 @@ mod tests {
             Error::Credentials
         );
         assert_eq!(Error::from_code("", 429), Error::RateLimited);
+    }
+    #[tokio::test]
+    async fn login_distinguishes_rejected_credentials_from_internal_errors() {
+        for (message, expected) in [
+            ("Cannot Authenticate by AccountName", Error::Credentials),
+            ("Cannot Authenticate by AccountId", Error::Credentials),
+            ("Temporary failure", Error::Server),
+        ] {
+            let (url, server) = crate::sources::test_support::server(vec![(
+                500,
+                json!({"Code":"SSO_InternalError","Message":message}),
+            )])
+            .await;
+            let mut client = Client::new(Credentials {
+                username: "fixture".into(),
+                password: Zeroizing::new("fixture".into()),
+                region: Region::International,
+            })
+            .unwrap();
+            client.base = format!("{url}/");
+            assert_eq!(client.fetch().await, Err(expected));
+            let requests = server.await.unwrap();
+            assert!(requests[0].contains(concat!(
+                "user-agent: EasyGlucose/",
+                env!("CARGO_PKG_VERSION")
+            )));
+        }
     }
     #[tokio::test]
     async fn mock_session_renewed_once() {

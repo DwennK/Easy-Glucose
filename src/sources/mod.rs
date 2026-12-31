@@ -142,13 +142,11 @@ pub(super) fn http_client() -> Result<reqwest::Client, Error> {
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent("EasyGlucose/0.1")
+        .user_agent(concat!("EasyGlucose/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|_| Error::Network)
 }
-pub(super) async fn json_response(
-    mut response: reqwest::Response,
-) -> Result<serde_json::Value, Error> {
+pub(super) async fn json_response(response: reqwest::Response) -> Result<serde_json::Value, Error> {
     match response.status().as_u16() {
         200..=299 => {}
         401 | 403 => return Err(Error::Credentials),
@@ -156,6 +154,10 @@ pub(super) async fn json_response(
         500..=599 => return Err(Error::Server),
         _ => return Err(Error::Protocol),
     }
+    json_body(response).await
+}
+
+async fn json_body(mut response: reqwest::Response) -> Result<serde_json::Value, Error> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| Error::Network)? {
         if bytes.len() + chunk.len() > 4_194_304 {
