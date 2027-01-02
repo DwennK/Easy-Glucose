@@ -1,3 +1,4 @@
+mod chart;
 #[cfg(windows)]
 mod clock;
 pub mod dashboard;

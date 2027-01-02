@@ -2,7 +2,13 @@ use super::*;
 use gpui::PathBuilder;
 
 impl Ui {
-    pub(super) fn habit_chart(&self, a: &Analysis, pattern: &Pattern, c: &Config) -> Div {
+    pub(super) fn habit_chart(
+        &self,
+        a: &Analysis,
+        pattern: &Pattern,
+        c: &Config,
+        reduce_effects: bool,
+    ) -> Div {
         let p = self.p;
         let k = pattern.key;
         let (start, end) = (k.start.saturating_sub(3600), (k.end + 3600).min(86400));
@@ -11,8 +17,7 @@ impl Ui {
         // sensor provided no supporting interval and hide sparse medians.
         let mut values = vec![Vec::new(); slots];
         let mut lines = Vec::new();
-        let (low, high, u) = (f64::from(c.low), f64::from(c.high), c.unit);
-        let (mut floor, mut ceiling) = (low, high);
+        let u = c.unit;
         for d in &pattern.current.days {
             let samples = a.history.samples(d.date, start, end);
             let mut line = vec![];
@@ -24,8 +29,6 @@ impl Ui {
                     .map(|x| f64::from(x.value));
                 if let Some(v) = v {
                     group.push(v);
-                    floor = floor.min(v);
-                    ceiling = ceiling.max(v);
                 }
                 line.push(v);
             }
@@ -36,49 +39,39 @@ impl Ui {
             .map(|v| if v.len() >= 3 { median(v) } else { None })
             .collect();
         let show_median = middle.iter().any(Option::is_some);
-        floor -= 10.;
-        ceiling += 10.;
+        let scale = Scale::new(
+            c,
+            lines
+                .iter()
+                .flat_map(|(_, line)| line.iter().flatten().copied()),
+        );
+        let ticks: Vec<_> = (0..=4)
+            .map(|i| (i as f32 / 4., clock(start + (end - start) * i / 4)))
+            .collect();
         let plot = canvas(
             |_, _, _| (),
             move |bounds, _, w, cx| {
-                let width = f32::from(bounds.size.width) - 44.;
-                let height = f32::from(bounds.size.height);
-                if width < 40. || height < 20. {
+                let Some(plot) = Plot::new(bounds, p, false) else {
                     return;
-                }
-                let at = |x, y| bounds.origin + point(px(x), px(y));
-                let x = |i: usize| i as f32 * width / slots as f32;
-                let y = |v: f64| ((ceiling - v) / (ceiling - floor)) as f32 * height;
-                let text = |w: &mut Window, cx: &mut gpui::App, s: String, xx, yy, color: Rgba| {
-                    let run = TextRun {
-                        len: s.len(),
-                        font: w.text_style().font(),
-                        color: color.into(),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    let line = w.text_system().shape_line(s.into(), px(11.), &[run], None);
-                    let _ = line.paint(at(xx, yy), px(16.), TextAlign::Left, None, w, cx);
                 };
+                plot.axes(w, cx, scale, u, &ticks);
+                let width = plot.width;
+                let x = |i: usize| i as f32 * width / slots as f32;
+                let y = |v: f64| scale.y(v) * plot.height;
+                let at = |x, y| plot.at(x, y);
+                // Mark the pattern interval without obscuring the glucose band.
                 w.paint_quad(fill(
                     Bounds::new(
-                        at(x(((k.start - start) / 300) as usize), 0.),
-                        size(px(x(((k.end - k.start) / 300) as usize)), px(height)),
+                        at(x(((k.start - start) / 300) as usize), plot.height - 2.),
+                        size(px(x(((k.end - k.start) / 300) as usize)), px(2.)),
                     ),
-                    p.tint.alpha(0.07),
+                    p.tint.alpha(0.5),
                 ));
-                for (v, color) in [(low, p.red), (high, p.amber)] {
-                    w.paint_quad(fill(
-                        Bounds::new(at(0., y(v)), size(px(width), px(1.))),
-                        color.alpha(0.65),
-                    ));
-                    text(w, cx, u.format(v), width + 4., y(v) - 8., color);
-                }
-                let mouse = w.mouse_position() - bounds.origin;
+                let mouse = w.mouse_position() - plot.origin;
                 let slot = (f32::from(mouse.x) * slots as f32 / width).round() as usize;
                 let nearest = if w.is_window_hovered()
                     && bounds.contains(&w.mouse_position())
+                    && f32::from(mouse.x) >= 0.
                     && slot < slots
                 {
                     lines
@@ -110,74 +103,50 @@ impl Ui {
                 for (_, line) in &lines {
                     stroke(line, 1., p.secondary.alpha(0.24));
                 }
-                stroke(&middle, 2.5, p.tint);
-                if let Some((i, v)) = nearest {
+                if let Some((i, _)) = nearest {
                     stroke(&lines[i].1, 1.8, p.ink);
-                    let xx = x(slot);
-                    let tx = if xx > width / 2. {
-                        (xx - 165.).max(0.)
-                    } else {
-                        xx + 6.
-                    };
-                    w.paint_quad(
-                        fill(
-                            Bounds::new(at(xx - 3., y(v) - 3.), size(px(6.), px(6.))),
-                            p.ink,
-                        )
-                        .corner_radii(px(3.)),
+                }
+                for (i, v) in middle.iter().enumerate() {
+                    if let Some(v) = v {
+                        plot.dot(w, x(i), y(*v), scale.color(*v, p), false, reduce_effects);
+                    }
+                }
+                if let Some((i, v)) = nearest {
+                    let text = format!(
+                        "{} {}  ·  {}  {}",
+                        u.format(v),
+                        u.label(),
+                        lines[i].0.format("%d.%m"),
+                        clock(start + slot as u32 * 300)
                     );
-                    w.paint_quad(
-                        fill(Bounds::new(at(tx, 0.), size(px(160.), px(21.))), p.ink)
-                            .corner_radii(px(5.)),
-                    );
-                    text(
-                        w,
-                        cx,
-                        format!(
-                            "{}  {}   ·   {} {}",
-                            lines[i].0.format("%d.%m"),
-                            clock(start + slot as u32 * 300),
-                            u.format(v),
-                            u.label()
-                        ),
-                        tx + 5.,
-                        2.,
-                        p.panel,
-                    );
+                    plot.dot(w, x(slot), y(v), scale.color(v, p), true, reduce_effects);
+                    plot.tooltip(w, cx, x(slot), &text);
                 }
             },
         )
         .size_full();
         col()
-            .gap_1()
+            .gap_3()
             .child(
                 row()
                     .flex_wrap()
                     .justify_between()
-                    .child(
-                        self.hint(if show_median {
-                            format!("{} · {}", Text::Median.get(), u.label())
-                        } else {
-                            u.label().to_owned()
-                        })
-                        .text_color(p.tint),
-                    )
+                    .child(self.hint(if show_median {
+                        format!("{} · {}", Text::Median.get(), u.label())
+                    } else {
+                        u.label().to_owned()
+                    }))
                     .child(self.hint(Text::HoverHelp.get())),
             )
             .child(
                 div()
                     .id("habit-chart")
                     .w_full()
-                    .h(px(138.))
+                    .h(px(208.))
+                    .flex_none()
                     .on_mouse_move(|_, w, _| w.refresh())
                     .on_hover(|_, w, _| w.refresh())
                     .child(plot),
-            )
-            .child(
-                row()
-                    .pr(px(44.))
-                    .justify_between()
-                    .children((0..=4).map(|i| self.hint(clock(start + (end - start) * i / 4)))),
             )
     }
 }

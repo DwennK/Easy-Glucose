@@ -1,3 +1,4 @@
+use super::chart::{Plot, Scale};
 use super::*;
 #[cfg(test)]
 use crate::core::Unit;
@@ -67,8 +68,7 @@ struct Chart {
     key: ChartKey,
     start: i64,
     end: i64,
-    floor: f32,
-    ceil: f32,
+    scale: Scale,
     data: Vec<Reading>,
     dots: Vec<(f32, f32, Rgba)>,
     ticks: Vec<(f32, String)>,
@@ -127,23 +127,14 @@ impl ChartCache {
         let start = now - i64::from(c.period_hours) * 3600;
         let end = now + i64::from(c.period_hours) * 54;
         let data = readings.range(start, end);
-        let floor = data
-            .iter()
-            .map(|r| r.mgdl as f32)
-            .fold(c.low as f32, f32::min)
-            - 20.;
-        let ceil = data
-            .iter()
-            .map(|r| r.mgdl as f32)
-            .fold(c.high as f32, f32::max)
-            + 20.;
+        let scale = Scale::new(c, data.iter().map(|r| f64::from(r.mgdl)));
         let x = |t: i64| (t - start) as f32 / (end - start) as f32;
         let dots = data
             .iter()
             .map(|r| {
                 (
                     x(r.measured_at.timestamp()),
-                    (ceil - r.mgdl as f32) / (ceil - floor),
+                    scale.y(r.mgdl.into()),
                     p.zone(glucose_zone(r, c)),
                 )
             })
@@ -159,8 +150,7 @@ impl ChartCache {
             key,
             start,
             end,
-            floor,
-            ceil,
+            scale,
             data,
             dots,
             ticks,
@@ -348,21 +338,10 @@ impl Ui {
                     .child(crate::i18n::notice(error).to_string()),
             )
         }
-        let c = &m.config;
-        let legend = row()
-            .flex_wrap()
-            .child(self.badge(
-                format!("{}  {}", Text::Low.get(), c.unit.format(c.low.into())),
-                self.p.red,
-            ))
-            .child(self.badge(
-                format!("{}  {}", Text::High.get(), c.unit.format(c.high.into())),
-                self.p.amber,
-            ))
-            .child(self.hint(c.unit.label()));
         view = view
             .child(
                 self.card()
+                    .gap_3()
                     .child(status)
                     .child(div().h(px(1.)).bg(self.p.divider))
                     .child(self.summary(m, false)),
@@ -377,8 +356,7 @@ impl Ui {
                             .child(heading(Text::History.get()))
                             .child(self.periods(m)),
                     )
-                    .child(self.chart(m, 260., Surface::Main))
-                    .child(legend),
+                    .child(self.chart(m, 260., Surface::Main)),
             );
         if s.state == State::Simulation {
             view = view.child(self.hint(Text::DemoDisclaimer.get()))
@@ -439,7 +417,7 @@ impl Ui {
             (m.generation, m.data_revision),
             Utc::now().timestamp(),
         );
-        let (start, end, floor, ceil) = (chart.start, chart.end, chart.floor, chart.ceil);
+        let (start, end) = (chart.start, chart.end);
         let frame = div().w_full().h(px(height)).flex_none();
         if chart.data.is_empty() {
             let label = if m.snapshot.readings.is_empty() {
@@ -456,135 +434,57 @@ impl Ui {
                 .child(self.hint(label))
                 .into_any_element();
         }
-        let (low, high, unit) = (c.low as f32, c.high as f32, c.unit);
+        let unit = c.unit;
         let reduce_effects = m.reduce_effects();
         let plot = canvas(
             |_, _, _| (),
             move |bounds, _, w, cx| {
-                let width = f32::from(bounds.size.width) - if mini { 12. } else { 53. };
-                let height = f32::from(bounds.size.height) - if mini { 12. } else { 34. };
-                if width < 10. || height < 10. {
+                let Some(plot) = Plot::new(bounds, p, mini) else {
                     return;
-                }
-                let origin = bounds.origin + point(px(6.), px(6.));
-                let at = |x: f32, y: f32| origin + point(px(x), px(y));
-                let y = |v: f32| (ceil - v) / (ceil - floor) * height;
-                let x = |t: i64| (t - start) as f32 / (end - start) as f32 * width;
-                let rect =
-                    |x: f32, y: f32, a: f32, b: f32| Bounds::new(at(x, y), size(px(a), px(b)));
-                let text =
-                    |w: &mut Window, cx: &mut gpui::App, s: String, x: f32, y: f32, color: Rgba| {
-                        let run = TextRun {
-                            len: s.len(),
-                            font: w.text_style().font(),
-                            color: color.into(),
-                            background_color: None,
-                            underline: None,
-                            strikethrough: None,
-                        };
-                        let line = w.text_system().shape_line(s.into(), px(11.), &[run], None);
-                        let _ = line.paint(at(x, y), px(16.), TextAlign::Left, None, w, cx);
-                    };
-                w.paint_quad(fill(
-                    rect(0., y(high), width, y(low) - y(high)),
-                    p.green.alpha(0.065),
-                ));
-                if !mini {
-                    for (position, label) in &chart.ticks {
-                        let xx = position * width;
-                        w.paint_quad(fill(rect(xx, 0., 1., height), p.line));
-                        text(
-                            w,
-                            cx,
-                            label.clone(),
-                            (xx - 14.).max(0.),
-                            height + 6.,
-                            p.muted,
-                        );
-                    }
-                }
-                for (value, color) in [(low, p.red), (high, p.amber)] {
-                    w.paint_quad(fill(rect(0., y(value), width, 1.), color.alpha(0.65)));
-                    if !mini {
-                        text(
-                            w,
-                            cx,
-                            unit.format(value.into()),
-                            width + 5.,
-                            y(value) - 8.,
-                            color,
-                        )
-                    }
-                }
+                };
+                plot.axes(w, cx, chart.scale, unit, &chart.ticks);
+                let width = plot.width;
                 let mouse = w.is_window_hovered().then(|| w.mouse_position());
                 #[cfg(target_os = "macos")]
                 let mouse = chart_pointer(surface, mouse, crate::platform::widget::notch_pointer);
                 let hover = if let Some(mouse) = mouse.filter(|p| bounds.contains(p)) {
                     let time = start as f64
-                        + f64::from((mouse.x - origin.x) / px(width)) * (end - start) as f64;
+                        + f64::from((mouse.x - plot.origin.x) / px(width)) * (end - start) as f64;
                     chart.nearest(time).map(|r| (r, time))
                 } else {
                     None
                 };
                 for (i, &(nx, ny, color)) in chart.dots.iter().enumerate() {
-                    let (xx, yy) = (nx * width, ny * height);
                     let latest = i + 1 == chart.dots.len();
                     let selected = hover.is_some_and(|(v, _)| std::ptr::eq(v, &chart.data[i]));
-                    let radius = if selected || latest {
-                        if mini { 3. } else { 4.5 }
-                    } else if mini {
-                        1.55
-                    } else {
-                        2.6
-                    };
-                    if !reduce_effects && (latest || selected) {
-                        w.paint_quad(
-                            fill(
-                                rect(xx - radius * 2., yy - radius * 2., radius * 4., radius * 4.),
-                                color.alpha(0.18),
-                            )
-                            .corner_radii(px(radius * 2.)),
-                        )
-                    }
-                    w.paint_quad(
-                        fill(
-                            rect(xx - radius, yy - radius, radius * 2., radius * 2.),
-                            color,
-                        )
-                        .corner_radii(px(radius)),
+                    plot.dot(
+                        w,
+                        nx * width,
+                        ny * plot.height,
+                        color,
+                        latest || selected,
+                        reduce_effects,
                     );
                 }
                 if let Some((r, time)) = hover {
-                    let xx = x(r.measured_at.timestamp());
-                    w.paint_quad(fill(rect(xx, 0., 1., height), p.accent));
+                    let xx =
+                        (r.measured_at.timestamp() - start) as f32 / (end - start) as f32 * width;
                     let distance = (time - r.measured_at.timestamp() as f64).abs();
-                    let mut lines = vec![format!(
+                    let mut text = format!(
                         "{} {}  ·  {}",
                         r.display(unit),
                         unit.label(),
                         r.measured_at.with_timezone(&Local).format("%H:%M")
-                    )];
+                    );
                     if distance > GAP_SECONDS as f64 / 2. {
-                        lines.push(format!(
-                            "{} · {} {}",
+                        text.push_str(&format!(
+                            "\n{} · {} {}",
                             Text::Nearest.get(),
                             (distance / 60.).ceil(),
                             Text::Minute.get()
                         ))
                     }
-                    let tw = 156_f32.min(width);
-                    let tx = if xx + tw + 8. > width {
-                        (xx - tw - 8.).max(0.)
-                    } else {
-                        xx + 8.
-                    };
-                    w.paint_quad(
-                        fill(rect(tx, 0., tw, lines.len() as f32 * 16. + 8.), p.ink)
-                            .corner_radii(px(6.)),
-                    );
-                    for (i, line) in lines.into_iter().enumerate() {
-                        text(w, cx, line, tx + 6., 4. + i as f32 * 16., p.panel)
-                    }
+                    plot.tooltip(w, cx, xx, &text);
                 }
             },
         )

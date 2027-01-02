@@ -97,7 +97,13 @@ fn summary(pattern: &Pattern, c: &Config) -> String {
 }
 
 impl Ui {
-    pub(super) fn habit_card(&self, view: &mut View, a: &Analysis, c: &Config) -> Div {
+    pub(super) fn habit_card(
+        &self,
+        view: &mut View,
+        a: &Analysis,
+        c: &Config,
+        reduce_effects: bool,
+    ) -> Div {
         let p = self.p;
         let mut card = self.card().child(
             row()
@@ -178,7 +184,7 @@ impl Ui {
                     .child(control),
             );
             if open {
-                card = card.child(self.pattern_detail(a, pattern, c));
+                card = card.child(self.pattern_detail(a, pattern, c, reduce_effects));
             }
         }
         if a.patterns.len() > 3 {
@@ -196,16 +202,22 @@ impl Ui {
         card
     }
 
-    fn pattern_detail(&self, a: &Analysis, pattern: &Pattern, c: &Config) -> Div {
+    fn pattern_detail(
+        &self,
+        a: &Analysis,
+        pattern: &Pattern,
+        c: &Config,
+        reduce_effects: bool,
+    ) -> Div {
         let key = pattern.key;
         let p = self.p;
         let u = c.unit;
         let cur = &pattern.current;
-        let mut body = col().px_2().pb_2();
+        let mut body = col().gap_3().pb_2();
         if cur.days.is_empty() {
             body = body.child(self.hint(Text::NotEnough.get()));
         } else {
-            body = body.child(self.habit_chart(a, pattern, c));
+            body = body.child(self.habit_chart(a, pattern, c, reduce_effects));
             let mut info = row().flex_wrap();
             if let Some(v) = cur.days.iter().map(|d| d.min).min() {
                 info = info.child(format!("{}  {}", Text::Minimum.get(), u.format(v.into())));

@@ -1,5 +1,6 @@
 mod compute;
 mod habits;
+use super::chart::{Plot, Scale};
 use super::*;
 use crate::{
     core::Unit,
@@ -68,6 +69,7 @@ fn detail(s: &Summary, unit: Unit) -> String {
 impl Ui {
     pub(super) fn stats(&self, m: &mut Model) -> Div {
         let p = self.p;
+        let reduce_effects = m.reduce_effects();
         let now = Local::now().with_nanosecond(0).unwrap();
         let today = now.date_naive();
         let view = &mut m.statistics;
@@ -88,7 +90,10 @@ impl Ui {
                 },
             ));
         }
-        let mut header = self.card().child(row().justify_center().child(periods));
+        let mut header = self
+            .card()
+            .gap_3()
+            .child(row().justify_center().child(periods));
         let mut calendar = self.segments();
         for (months, title) in [(1, Text::Month), (3, Text::Quarter), (12, Text::Year)] {
             calendar = calendar.child(self.segment(
@@ -242,9 +247,9 @@ impl Ui {
             }
         }
         let mut out = col().gap_3().child(header.child(exports));
-        let mut metrics = row().py_2();
+        let mut metrics = row();
         for (label, value) in [
-            (Text::Within, percent(cur.share(1))),
+            (Text::Coverage, percent(cur.coverage())),
             (Text::Mean, glucose(cur.mean(), u)),
             (Text::Variation, percent(cur.cv())),
         ] {
@@ -287,6 +292,7 @@ impl Ui {
         }
         out = out.child(
             self.card()
+                .gap_3()
                 .child(heading(format!(
                     "{} · {} – {} {}",
                     Text::Guides.get(),
@@ -298,9 +304,8 @@ impl Ui {
                 .child(bar)
                 .child(shares)
                 .child(format!(
-                    "{}  {}   ·   {} / {}   ·   {} {}",
+                    "{}  {} / {}   ·   {} {}",
                     Text::Coverage.get(),
-                    percent(cur.coverage()),
                     duration(cur.covered()),
                     duration(cur.elapsed),
                     cur.count,
@@ -309,13 +314,13 @@ impl Ui {
                 .when(cur.count == 0, |s| s.child(self.hint(Text::NoData.get())))
                 .child(self.hint(Text::StatsMethod.get())),
         );
-        out = out.child(self.habit_card(&mut view.habits, &computed.analysis, c));
+        out = out.child(self.habit_card(&mut view.habits, &computed.analysis, c, reduce_effects));
         let sums = [cur, &r.previous, &r.night];
         let cells = |name: &str, values: [String; 3]| {
             row()
                 .border_t_1()
                 .border_color(p.divider)
-                .pt(px(7.))
+                .pt_2()
                 .child(self.hint(name).flex_1())
                 .children(values.map(|s| div().flex_1().child(s)))
         };
@@ -346,55 +351,12 @@ impl Ui {
             Text::Coverage.get(),
             sums.map(|s| percent(s.coverage())),
         )));
-        let max = r
-            .hours
-            .iter()
-            .filter_map(Summary::mean)
-            .fold(f64::from(c.high), f64::max)
-            + 15.;
-        let mut graph = row().gap_0().relative().h(px(120.));
-        for (bound, color) in [(c.low, p.red), (c.high, p.amber)] {
-            graph = graph.child(
-                div()
-                    .absolute()
-                    .w_full()
-                    .h(px(1.))
-                    .bottom(relative((bound as f64 / max) as f32))
-                    .bg(color),
-            );
-        }
-        for (h, s) in r.hours.iter().enumerate() {
-            let msg = format!("{h:02}:00 – {:02}:00\n{}", h + 1, detail(s, u));
-            graph = graph.child(
-                div()
-                    .id(("hour", h))
-                    .flex_1()
-                    .relative()
-                    .h_full()
-                    .hover(|s| s.bg(p.soft.alpha(0.5)))
-                    .tooltip(move |_, cx| cx.new(|_| Tip(msg.clone(), p)).into())
-                    .when_some(s.mean(), |d, v| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .left(relative(0.35))
-                                .bottom(relative((v / max) as f32))
-                                .rounded_full()
-                                .size(px(7.))
-                                .bg(p.accent),
-                        )
-                    }),
-            );
-        }
-        out =
-            out.child(
-                self.card()
-                    .child(heading(format!("{} · {}", Text::Profile.get(), u.label())))
-                    .child(graph)
-                    .child(row().justify_between().children(
-                        [0, 4, 8, 12, 16, 20, 24].map(|h| self.hint(format!("{h:02}:00"))),
-                    )),
-            );
+        out = out.child(
+            self.card()
+                .gap_3()
+                .child(heading(format!("{} · {}", Text::Profile.get(), u.label())))
+                .child(self.hourly_profile(&r.hours, c, reduce_effects)),
+        );
         let mut cal = self.card().child(heading(format!(
             "{} · {}",
             Text::Calendar.get(),
@@ -437,11 +399,85 @@ impl Ui {
             Text::SecondaryUse.get()
         )))
     }
+
+    fn hourly_profile(
+        &self,
+        hours: &[Summary; 24],
+        c: &Config,
+        reduce_effects: bool,
+    ) -> Stateful<Div> {
+        let p = self.p;
+        let unit = c.unit;
+        let scale = Scale::new(c, hours.iter().filter_map(Summary::mean));
+        let hours = hours.clone();
+        let ticks: Vec<_> = (0..=4)
+            .map(|i| (i as f32 / 4., format!("{:02}:00", i * 6)))
+            .collect();
+        let graph = canvas(
+            |_, _, _| (),
+            move |bounds, _, w, cx| {
+                let Some(plot) = Plot::new(bounds, p, false) else {
+                    return;
+                };
+                plot.axes(w, cx, scale, unit, &ticks);
+                let mouse = w.mouse_position();
+                let hover = (w.is_window_hovered() && bounds.contains(&mouse))
+                    .then(|| hour_at(f32::from(mouse.x - plot.origin.x) / plot.width))
+                    .flatten();
+                // A dot represents the whole hour, not a sample at its beginning.
+                let x = |h: usize| (h as f32 + 0.5) * plot.width / 24.;
+                for (h, summary) in hours.iter().enumerate() {
+                    if let Some(v) = summary.mean() {
+                        plot.dot(
+                            w,
+                            x(h),
+                            scale.y(v) * plot.height,
+                            scale.color(v, p),
+                            hover == Some(h),
+                            reduce_effects,
+                        );
+                    }
+                }
+                if let Some(h) = hover {
+                    let text = format!("{h:02}:00 – {:02}:00\n{}", h + 1, detail(&hours[h], unit));
+                    plot.tooltip(w, cx, x(h), &text);
+                }
+            },
+        )
+        .size_full();
+        div()
+            .id("hourly-profile")
+            .w_full()
+            .h(px(208.))
+            .flex_none()
+            .on_mouse_move(|_, w, _| w.refresh())
+            .on_hover(|_, w, _| w.refresh())
+            .child(graph)
+    }
+}
+
+fn hour_at(fraction: f32) -> Option<usize> {
+    (0.0..=1.0)
+        .contains(&fraction)
+        .then(|| ((fraction * 24.) as usize).min(23))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Days, NaiveDate, View};
+    use super::{Days, NaiveDate, View, hour_at};
+
+    #[test]
+    fn hourly_profile_uses_full_hour_bins_and_excludes_axis_labels() {
+        for h in 0..24 {
+            assert_eq!(hour_at((h as f32 + 0.5) / 24.), Some(h));
+        }
+        assert_eq!(hour_at(0.), Some(0));
+        assert_eq!(hour_at(0.5), Some(12));
+        assert_eq!(hour_at(1.), Some(23));
+        assert_eq!(hour_at(-0.001), None);
+        assert_eq!(hour_at(1.001), None);
+    }
+
     #[test]
     fn completed_calendar_periods_cross_year_and_leap_day() {
         let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
